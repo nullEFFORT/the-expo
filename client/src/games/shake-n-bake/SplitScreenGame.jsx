@@ -72,7 +72,8 @@ function prepareCarModel(carModel, kartColor, opacity = 1) {
   carModel.position.x -= center.x;
   carModel.position.z -= center.z;
   carModel.position.y -= sb.min.y;
-  // Tint + transparency
+  // Tint + transparency, and find wheels
+  const wheels = [];
   carModel.traverse(child => {
     if (child.isMesh && child.material) {
       if (child.material.emissive) {
@@ -84,7 +85,13 @@ function prepareCarModel(carModel, kartColor, opacity = 1) {
         child.material.opacity = opacity;
       }
     }
+    // Find wheel objects by name
+    const name = (child.name || '').toLowerCase();
+    if (name.includes('wheel') || name.includes('tire') || name.includes('rim')) {
+      wheels.push(child);
+    }
   });
+  carModel.userData.wheels = wheels;
   return carModel;
 }
 
@@ -348,20 +355,21 @@ export default function SplitScreenGame({
       ghostGroup.add(fallback);
     }
 
-    // Name label using a sprite
+    // Name label using a sprite — no background, just text with stroke
     const canvas = document.createElement('canvas');
-    canvas.width = 256; canvas.height = 64;
+    canvas.width = 256; canvas.height = 48;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(0, 0, 256, 64);
-    ctx.font = 'bold 28px Courier New';
-    ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
+    ctx.font = 'bold 24px Courier New';
     ctx.textAlign = 'center';
-    ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 40);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 4;
+    ctx.strokeText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
+    ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
+    ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
     const tex = new THREE.CanvasTexture(canvas);
     const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
     labelSprite.scale.set(4, 1, 1);
-    labelSprite.position.y = 3;
+    labelSprite.position.y = 2.2;
     ghostGroup.add(labelSprite);
 
     ghostGroup.visible = false;
@@ -389,7 +397,9 @@ export default function SplitScreenGame({
     if (p.spinoutTimer > 0) { p.spinoutTimer -= delta; if (p.spinoutTimer <= 0) { p.targetScrollSpeed = BASE_SPEED; p.kartGroup.rotation.y = 0; } }
 
     // Speed
-    p.scrollSpeed += (p.targetScrollSpeed - p.scrollSpeed) * 3 * delta;
+    // Accelerate slowly, decelerate faster (feels more natural)
+    const accelRate = p.scrollSpeed < p.targetScrollSpeed ? 0.8 : 1.5;
+    p.scrollSpeed += (p.targetScrollSpeed - p.scrollSpeed) * accelRate * delta;
     const scrollAmt = p.scrollSpeed * delta * 30;
 
     // Scroll road elements
@@ -407,6 +417,19 @@ export default function SplitScreenGame({
       p.kartGroup.rotation.y = -p.curvature * 0.08;
     }
     p.kartGroup.position.y = Math.sin(time * 3) * 0.03 * p.scrollSpeed;
+
+    // Spin wheels based on speed
+    const wheelSpeed = p.scrollSpeed * delta * 15;
+    p.kartGroup.traverse(child => {
+      if (child.userData?.wheels) {
+        for (const w of child.userData.wheels) w.rotation.x += wheelSpeed;
+      }
+    });
+    // Also check direct userData on the first child (the car model)
+    const carModel = p.kartGroup.children[0];
+    if (carModel?.userData?.wheels) {
+      for (const w of carModel.userData.wheels) w.rotation.x += wheelSpeed;
+    }
     p.camera.position.x += (p.kartGroup.position.x * 0.3 - p.camera.position.x) * delta * 3;
 
     // ── Update Ghost Cars ────────────────────────────────────────
@@ -421,34 +444,56 @@ export default function SplitScreenGame({
       const targetZ = p.kartGroup.position.z - (scoreDiff / lt) * GHOST_ROAD_SCALE;
 
       ghost.targetZ = targetZ;
-      ghost.currentZ += (ghost.targetZ - ghost.currentZ) * delta * 3;
+      // Lerp speed proportional to distance — small gaps crawl, big jumps snap
+      const zGap = Math.abs(ghost.targetZ - ghost.currentZ);
+      const lerpRate = zGap > 50 ? delta * 4 : zGap > 20 ? delta * 1.5 : delta * 0.4;
+      ghost.currentZ += (ghost.targetZ - ghost.currentZ) * lerpRate;
 
       // Visibility
       const visible = ghost.currentZ > GHOST_VISIBLE_MIN && ghost.currentZ < GHOST_VISIBLE_MAX;
       ghost.group.visible = visible;
 
       if (visible) {
-        // Independent curve sway
-        ghost.curvePhase += delta * 0.4 + p.scrollSpeed * delta * 0.08;
-        const ghostCurve = Math.sin(ghost.curvePhase * 1.3) * 0.5;
-        ghost.curvature += (ghostCurve - ghost.curvature) * delta * 2;
+        // Passing logic — when ghost is near the player kart, swerve to a side to pass
+        const distToPlayer = Math.abs(ghost.currentZ - p.kartGroup.position.z);
+        const isPassingZone = distToPlayer < 15; // Close enough to need to dodge
+
+        // Pick a passing side (consistent per ghost, based on ID hash)
+        if (!ghost.passingSide) {
+          ghost.passingSide = (parseInt(String(otherEntry.playerId)) % 2 === 0) ? 3.5 : -3.5;
+        }
+
+        let xTarget;
+        if (isPassingZone) {
+          // Swerve to passing lane
+          xTarget = ghost.passingSide;
+        } else {
+          // Normal sway when not passing
+          ghost.curvePhase += delta * 0.4 + p.scrollSpeed * delta * 0.08;
+          xTarget = Math.sin(ghost.curvePhase * 1.3) * 1.5;
+        }
+
+        // Smooth lateral movement
+        ghost.curvature += (xTarget - ghost.curvature) * delta * (isPassingZone ? 2.5 : 1.5);
 
         ghost.group.position.set(
-          ghost.curvature * 1.5 + (scoreDiff > 0 ? -1 : 1) * 0.5, // Offset to side slightly
-          0.05, // Tiny Y offset to prevent z-fighting
+          ghost.curvature,
+          0.05,
           ghost.currentZ
         );
-        ghost.group.rotation.y = -ghost.curvature * 0.06;
+        ghost.group.rotation.y = -(ghost.curvature - (ghost.prevX || 0)) * 0.3;
+        ghost.prevX = ghost.curvature;
 
         // Update label text if position changed
         const ctx = ghost.labelCanvas.getContext('2d');
-        ctx.clearRect(0, 0, 256, 64);
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(0, 0, 256, 64);
-        ctx.font = 'bold 28px Courier New';
-        ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
+        ctx.clearRect(0, 0, 256, 48);
+        ctx.font = 'bold 24px Courier New';
         ctx.textAlign = 'center';
-        ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 40);
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 4;
+        ctx.strokeText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
+        ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
+        ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
         ghost.label.material.map.needsUpdate = true;
       }
     }
@@ -523,7 +568,9 @@ export default function SplitScreenGame({
       const sd = entry.score - p.lastScore;
       const td = (now - p.lastScoreTime) / 1000;
       if (sd > 0) {
-        p.targetScrollSpeed = ACTIVE_SPEED + (sd / Math.max(td, 0.5)) * 0.3;
+        // Speed proportional to check size — small check = gentle acceleration, big check = punch it
+        const velocity = Math.min(sd / Math.max(td, 1), 200); // Cap velocity input
+        p.targetScrollSpeed = ACTIVE_SPEED + velocity * 0.015;
         p.lastScore = entry.score;
         p.lastScoreTime = now;
       } else if (td > 10) {
