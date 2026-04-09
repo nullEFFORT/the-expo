@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { api } from '../utils/api.js';
 
 const STORAGE_KEY = 'snb_player';
@@ -13,7 +13,9 @@ function loadPlayerFromStorage() {
   }
 }
 
-export default function usePlayer() {
+const PlayerContext = createContext(null);
+
+export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(loadPlayerFromStorage);
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(SESSION_KEY));
 
@@ -42,7 +44,6 @@ export default function usePlayer() {
       savePlayer(playerData);
       return playerData;
     } catch {
-      // Session expired or invalid — clear it
       clearPlayer();
       return null;
     }
@@ -96,7 +97,7 @@ export default function usePlayer() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return {
+  const value = {
     player,
     sessionToken,
     login,
@@ -107,4 +108,14 @@ export default function usePlayer() {
     refreshMe,
     isLoggedIn: !!sessionToken,
   };
+
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+}
+
+export default function usePlayer() {
+  const ctx = useContext(PlayerContext);
+  if (!ctx) {
+    throw new Error('usePlayer must be used within a PlayerProvider');
+  }
+  return ctx;
 }

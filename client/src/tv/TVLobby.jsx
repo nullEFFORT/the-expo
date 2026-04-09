@@ -1,53 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import useSSE from '../hooks/useSSE.js';
 import { api } from '../utils/api.js';
-
-// Sprite sheet config (must match CharacterBuilder)
-const SPRITE_URL = '/models/characters/char free/global.png';
-const CELL_W = 32;
-const CELL_H = 32;
-const SHEET_W = 256;
-const SHEET_H = 384;
-
-const CHAR_PARTS = [
-  { key: 'skinTone', rowStart: 0, rowCount: 2, colCount: 8, zIndex: 1 },
-  { key: 'pants',    rowStart: 6, rowCount: 6, colCount: 8, zIndex: 2 },
-  { key: 'shirt',    rowStart: 4, rowCount: 2, colCount: 8, zIndex: 3 },
-  { key: 'hair',     rowStart: 2, rowCount: 2, colCount: 8, zIndex: 4 },
-];
-
-function CharacterAvatar({ config, scale = 2 }) {
-  if (!config) return null;
-  return (
-    <div style={{
-      width: CELL_W * scale,
-      height: CELL_H * scale,
-      position: 'relative',
-    }}>
-      {CHAR_PARTS.map(part => {
-        const idx = config[part.key] || 0;
-        const row = part.rowStart + Math.floor(idx / part.colCount);
-        const col = idx % part.colCount;
-        return (
-          <div
-            key={part.key}
-            style={{
-              position: 'absolute',
-              top: 0, left: 0,
-              width: CELL_W * scale,
-              height: CELL_H * scale,
-              backgroundImage: `url(${SPRITE_URL})`,
-              backgroundSize: `${SHEET_W * scale}px ${SHEET_H * scale}px`,
-              backgroundPosition: `-${col * CELL_W * scale}px -${row * CELL_H * scale}px`,
-              imageRendering: 'pixelated',
-              zIndex: part.zIndex,
-            }}
-          />
-        );
-      })}
-    </div>
-  );
-}
+import { CharacterAvatar, useSharedWalkFrame } from '../mobile/CharacterBuilder.jsx';
 
 const GAME_ICONS = {
   shake_n_bake: '🏎️',
@@ -66,6 +20,7 @@ export default function TVLobby() {
   const [players, setPlayers] = useState([]);
   const [games, setGames] = useState([]);
   const [time, setTime] = useState(new Date());
+  const sharedFrame = useSharedWalkFrame();
 
   const loadLobby = useCallback(() => {
     api.getLobbyPlayers?.().then(data => {
@@ -227,7 +182,7 @@ export default function TVLobby() {
                   border: `2px solid ${p.colorScheme || '#333'}`,
                   borderRadius: '4px',
                 }}>
-                  <CharacterAvatar config={p.characterConfig} scale={2.5} />
+                  <CharacterAvatar config={p.characterConfig} scale={2.5} sharedFrame={sharedFrame} />
                   <div style={{
                     color: '#fff',
                     fontSize: '14px',

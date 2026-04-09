@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import Dashboard from './Dashboard.jsx';
 import TrashTalk from './TrashTalk.jsx';
 import CoinShop from './CoinShop.jsx';
@@ -29,7 +29,7 @@ function RaceOrLobbyView({ onTrashTalkTab }) {
 }
 
 const TABS = [
-  { id: 'race', label: '🏁 RACE' },
+  { id: 'race', label: '🏁 PLAY' },
   { id: 'shop', label: '🛒 SHOP' },
 ];
 

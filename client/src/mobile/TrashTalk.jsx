@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 
 export default function TrashTalk({ onBack }) {

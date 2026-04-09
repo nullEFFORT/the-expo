@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 
 const VEHICLES = [
@@ -103,7 +103,7 @@ export default function RaceRegister({ joinToken }) {
         marginBottom: '8px',
         fontFamily: '"Courier New", monospace',
       }}>
-        RACE STARTING — GET YOUR SETUP LOCKED IN
+        GAME STARTING — GET YOUR SETUP LOCKED IN
       </div>
       {player && (
         <div style={{
@@ -113,7 +113,7 @@ export default function RaceRegister({ joinToken }) {
           marginBottom: '24px',
           fontFamily: '"Courier New", monospace',
         }}>
-          Driver: {player.displayName}
+          Player: {player.displayName}
         </div>
       )}
 
@@ -219,7 +219,7 @@ export default function RaceRegister({ joinToken }) {
           cursor: loading ? 'not-allowed' : 'pointer',
         }}
       >
-        {loading ? 'JOINING...' : '🏁 JOIN THE RACE'}
+        {loading ? 'JOINING...' : '🏁 LOCK IT IN'}
       </button>
     </div>
   );

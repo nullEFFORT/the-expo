@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../utils/api.js';
 import useSSE from '../hooks/useSSE.js';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 
 export default function GameVoting({ onRaceStarted }) {
   const { player } = usePlayer();
@@ -161,7 +161,7 @@ export default function GameVoting({ onRaceStarted }) {
         borderTop: '1px solid #222',
         paddingTop: '20px',
       }}>
-        ⏳ WAITING FOR MANAGER TO START THE RACE...
+        ⏳ WAITING FOR MANAGER TO START THE GAME...
       </div>
     </div>
   );

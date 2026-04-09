@@ -11,6 +11,12 @@ export default function AuthGate() {
   const [tab, setTab] = useState('login');
 
   return (
+    <div style={{
+      width: '100%',
+      height: '100%',
+      overflowY: 'auto',
+      WebkitOverflowScrolling: 'touch',
+    }}>
     <div style={{ padding: '20px', maxWidth: '420px', margin: '0 auto' }}>
       <div className="pixel-text" style={{
         color: '#e94560',
@@ -62,6 +68,7 @@ export default function AuthGate() {
       </div>
 
       {tab === 'login' ? <Login /> : <CreateAccount />}
+    </div>
     </div>
   );
 }

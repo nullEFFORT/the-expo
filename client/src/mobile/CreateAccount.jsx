@@ -1,23 +1,7 @@
 import { useState, useEffect } from 'react';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 import CharacterBuilder, { DEFAULT_CHAR_CONFIG } from './CharacterBuilder.jsx';
-
-const VEHICLES = [
-  { id: 'shopping_cart', name: '🛒 Shopping Cart', desc: 'Jet-powered grocery run' },
-  { id: 'crawfish', name: '🦞 Giant Crawfish', desc: 'Pinch your way to first' },
-  { id: 'spatula', name: '🍳 Spatula Board', desc: 'Flip the competition' },
-  { id: 'deep_fryer', name: '🍟 Deep Fryer', desc: 'Crispy speed demon' },
-  { id: 'dumpster_fire', name: '🔥 Dumpster Fire', desc: "The closer's special" },
-  { id: 'wonderbread', name: '🍞 Wonderbread Car', desc: 'Ricky Bobby approved' },
-  { id: 'ticket_printer', name: '🧾 Ticket Printer', desc: 'Trailing receipts' },
-  { id: 'ricky_bobby', name: '🏎️ Ricky Bobby', desc: 'I wanna go fast!' },
-];
-
-const COLORS = [
-  '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff',
-  '#ff6600', '#9900ff', '#ff3366', '#33cc33', '#3366ff', '#ffcc00',
-];
 
 const inputStyle = {
   width: '100%',
@@ -66,10 +50,8 @@ export default function CreateAccount() {
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [empLoading, setEmpLoading] = useState(true);
 
-  // Step 2: character config + vehicle + color
+  // Step 2: character config (vehicles are picked in RaceRegister when a game starts)
   const [charConfig, setCharConfig] = useState(DEFAULT_CHAR_CONFIG);
-  const [vehicle, setVehicle] = useState('shopping_cart');
-  const [color, setColor] = useState(COLORS[Math.floor(Math.random() * COLORS.length)]);
 
   // Step 3
   const [alias, setAlias] = useState('');
@@ -101,8 +83,7 @@ export default function CreateAccount() {
         toastEmployeeGuid: selectedEmployee.guid || selectedEmployee.id,
         alias: alias.trim(),
         pin,
-        vehicleType: vehicle,
-        colorScheme: color,
+        colorScheme: charConfig.accentColor,
         characterConfig: charConfig,
       });
       // Parent re-renders on isLoggedIn change
@@ -220,7 +201,7 @@ export default function CreateAccount() {
               cursor: 'pointer',
             }}
           >
-            NEXT: BUILD YOUR DRIVER →
+            NEXT: BUILD YOUR CHARACTER →
           </button>
         </>
       )}
@@ -229,52 +210,10 @@ export default function CreateAccount() {
       {step === 2 && (
         <>
           <div style={{ color: '#888', fontSize: '12px', marginBottom: '16px', fontFamily: '"Courier New", monospace' }}>
-            Customize your driver's look and ride.
+            Customize your character.
           </div>
 
           <CharacterBuilder value={charConfig} onChange={setCharConfig} />
-
-          <label style={labelStyle}>VEHICLE</label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '6px', marginBottom: '20px' }}>
-            {VEHICLES.map(v => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setVehicle(v.id)}
-                style={{
-                  padding: '10px',
-                  background: vehicle === v.id ? '#e94560' : '#16213e',
-                  border: `2px solid ${vehicle === v.id ? '#ff6b81' : '#333'}`,
-                  color: vehicle === v.id ? '#fff' : '#aaa',
-                  cursor: 'pointer',
-                  fontFamily: '"Courier New", monospace',
-                  fontSize: '12px',
-                  textAlign: 'left',
-                }}
-              >
-                <div style={{ fontSize: '14px' }}>{v.name}</div>
-                <div style={{ fontSize: '10px', opacity: 0.7, marginTop: '2px' }}>{v.desc}</div>
-              </button>
-            ))}
-          </div>
-
-          <label style={labelStyle}>COLOR</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px', marginBottom: '24px' }}>
-            {COLORS.map(c => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setColor(c)}
-                style={{
-                  width: '36px', height: '36px',
-                  background: c,
-                  border: color === c ? '3px solid #fff' : '2px solid #333',
-                  cursor: 'pointer',
-                  outline: 'none',
-                }}
-              />
-            ))}
-          </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
             <button type="button" onClick={() => setStep(1)} style={{
@@ -295,7 +234,7 @@ export default function CreateAccount() {
       {step === 3 && (
         <>
           <div style={{ color: '#888', fontSize: '12px', marginBottom: '16px', fontFamily: '"Courier New", monospace' }}>
-            Choose your racing alias. This is how you appear on the leaderboard.
+            Choose your alias. This is how you'll appear on the leaderboard.
           </div>
 
           <label style={labelStyle}>ALIAS</label>
@@ -305,7 +244,7 @@ export default function CreateAccount() {
             onChange={e => setAlias(e.target.value)}
             maxLength={30}
             minLength={2}
-            placeholder="Your racing name..."
+            placeholder="Your alias..."
             style={inputStyle}
           />
 

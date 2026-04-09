@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 
 const inputStyle = {
   width: '100%',
@@ -53,7 +53,7 @@ export default function Login() {
         value={alias}
         onChange={e => setAlias(e.target.value)}
         maxLength={30}
-        placeholder="Your racing alias..."
+        placeholder="Your alias..."
         autoComplete="username"
         style={inputStyle}
       />

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 import AuthGate from './AuthGate.jsx';
 import GameVoting from './GameVoting.jsx';
@@ -41,7 +41,7 @@ export default function JoinFlow() {
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         minHeight: '100dvh', fontFamily: '"Courier New", monospace', color: '#888',
       }}>
-        Validating race token...
+        Validating token...
       </div>
     );
   }
@@ -59,7 +59,7 @@ export default function JoinFlow() {
           This QR code is no longer valid.
         </div>
         <div style={{ color: '#555', fontSize: '12px' }}>
-          Ask your manager to start a new race.
+          Ask your manager to start a new game.
         </div>
       </div>
     );

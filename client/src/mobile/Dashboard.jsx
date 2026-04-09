@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import useSSE from '../hooks/useSSE.js';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 
 export default function Dashboard({ onTrashTalkTab }) {
@@ -77,7 +77,7 @@ export default function Dashboard({ onTrashTalkTab }) {
           NOT REGISTERED
         </div>
         <div style={{ color: '#888', fontSize: '14px' }}>
-          Scan the QR code on the TV to join the race!
+          Scan the QR code on the TV to play!
         </div>
       </div>
     );
@@ -184,7 +184,7 @@ export default function Dashboard({ onTrashTalkTab }) {
           ))}
           {entries.length === 0 && (
             <div style={{ color: '#444', fontSize: '12px', textAlign: 'center', padding: '12px' }}>
-              Waiting for race data...
+              Waiting for game data...
             </div>
           )}
         </div>
@@ -222,7 +222,7 @@ export default function Dashboard({ onTrashTalkTab }) {
           {lastEvent.type === 'power_up' && `${lastEvent.emoji} ${lastEvent.label}`}
           {lastEvent.type === 'spinout' && `${lastEvent.emoji} ${lastEvent.label}`}
           {lastEvent.type === 'trash_talk' && `💬 ${lastEvent.fromName}: "${lastEvent.message}"`}
-          {lastEvent.type === 'race_finished' && `🏁 RACE OVER!`}
+          {lastEvent.type === 'race_finished' && `🏁 GAME OVER!`}
         </div>
       )}
 
@@ -269,8 +269,8 @@ export default function Dashboard({ onTrashTalkTab }) {
         textAlign: 'center',
         marginBottom: '16px',
       }}>
-        <div style={{ color: '#555', fontSize: '12px', letterSpacing: '2px' }}>NO ACTIVE RACE</div>
-        <div style={{ color: '#333', fontSize: '11px', marginTop: '6px' }}>Waiting for the next race to start...</div>
+        <div style={{ color: '#555', fontSize: '12px', letterSpacing: '2px' }}>NO ACTIVE GAME</div>
+        <div style={{ color: '#333', fontSize: '11px', marginTop: '6px' }}>Waiting for the next game to start...</div>
       </div>
 
       {/* Mini Leaderboard */}

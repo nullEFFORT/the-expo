@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import usePlayer from '../hooks/usePlayer.js';
+import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
 
 export default function CoinShop() {
@@ -46,7 +46,7 @@ export default function CoinShop() {
     return (
       <div style={{ padding: '40px 20px', textAlign: 'center' }}>
         <div style={{ color: '#e94560', fontSize: '18px', fontFamily: '"Courier New", monospace' }}>
-          Join a race to access the shop.
+          Log in to access the shop.
         </div>
       </div>
     );
@@ -114,7 +114,7 @@ export default function CoinShop() {
           marginBottom: '20px',
         }}>
           No prizes available yet.
-          <div style={{ fontSize: '11px', marginTop: '8px', color: '#333' }}>Check back after your next race.</div>
+          <div style={{ fontSize: '11px', marginTop: '8px', color: '#333' }}>Check back after your next game.</div>
         </div>
       ) : (
         <div style={{
