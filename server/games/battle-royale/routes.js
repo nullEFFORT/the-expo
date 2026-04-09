@@ -2,7 +2,7 @@
 // Mounted at /api in server/index.js
 
 import { Router } from 'express';
-import { startRun, endRun, getRunState, isActive, getRunHistory } from './engine.js';
+import { startRun, endRun, getRunState, isActive, getRunHistory, triggerPaceCheck } from './engine.js';
 import { getBattleRoyaleFighters } from '../../db.js';
 import logger from '../../logger.js';
 import fs from 'fs';
@@ -59,6 +59,12 @@ router.post('/admin/battle-royale/start', requirePin, (req, res) => {
     logger.error('[battle-royale] start error:', err.message);
     res.status(500).json({ error: err.message });
   }
+});
+
+router.post('/admin/battle-royale/pace-check', requirePin, (req, res) => {
+  const result = triggerPaceCheck();
+  if (result.error) return res.status(404).json(result);
+  res.json(result);
 });
 
 router.post('/admin/battle-royale/end', requirePin, (req, res) => {
