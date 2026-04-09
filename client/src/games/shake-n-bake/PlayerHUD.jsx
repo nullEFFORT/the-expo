@@ -2,7 +2,7 @@
  * React overlay for one player's viewport.
  * Positioned absolutely over the Phaser canvas.
  */
-export default function PlayerHUD({ layout, entry, lapThreshold, isHero }) {
+export default function PlayerHUD({ layout, entry, lapThreshold, isHero, proximityWarning }) {
   if (!entry) return null;
 
   const progress = lapThreshold > 0 ? Math.min((entry.score / lapThreshold) * 100, 100) : 0;
@@ -101,6 +101,28 @@ export default function PlayerHUD({ layout, entry, lapThreshold, isHero }) {
           </span>
         </div>
       </div>
+
+      {/* Proximity Warning */}
+      {proximityWarning && (
+        <div style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          background: 'rgba(233, 69, 96, 0.8)',
+          padding: `${6 * fontSize}px ${16 * fontSize}px`,
+          fontFamily: '"Courier New", monospace',
+          fontWeight: 'bold',
+          fontSize: `${13 * fontSize}px`,
+          color: '#fff',
+          textShadow: '1px 1px 3px #000',
+          whiteSpace: 'nowrap',
+          animation: 'proximityPulse 1.5s ease-in-out infinite',
+          pointerEvents: 'none',
+        }}>
+          {proximityWarning}
+        </div>
+      )}
 
       {/* Bottom: Stats */}
       <div style={{
