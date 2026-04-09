@@ -5,6 +5,7 @@ import SplitScreenGame from '../games/shake-n-bake/SplitScreenGame.jsx';
 import AnnouncerBar from '../games/shake-n-bake/AnnouncerBar.jsx';
 import TVLobby from './TVLobby.jsx';
 import BossRaidTV from './BossRaidTV.jsx';
+import BossRaidErrorBoundary from './BossRaidErrorBoundary.jsx';
 
 const WINNER_DISPLAY_TIME = 15000;
 
@@ -118,7 +119,11 @@ export default function TVApp() {
 
   // ── Boss Raid ─────────────────────────────────────────────────────
   if (bossRaidActive) {
-    return <BossRaidTV />;
+    return (
+      <BossRaidErrorBoundary>
+        <BossRaidTV />
+      </BossRaidErrorBoundary>
+    );
   }
 
   // ── Winner Screen ─────────────────────────────────────────────────

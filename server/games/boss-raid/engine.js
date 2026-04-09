@@ -16,6 +16,104 @@ import logger from '../../logger.js';
 let currentRun = null;
 let tickTimer = null;
 
+// ── Party banter + enemy taunts ───────────────────────────────────────────
+
+const BANTER_LINES = [
+  // Restaurant shade
+  "This dungeon smells like Table 14 on a Friday.",
+  "I swear to god if we see another goblin asking for oat milk...",
+  "Last time I was this stressed I voided a $300 check. Don't bring it up.",
+  "The walls are closing in. Or that's just my anxiety. One of the two.",
+  "Anyone else get a two-top that sat for 4 hours or just me?",
+  "This feels exactly like a table that splits 8 ways and leaves $4.",
+  "I will literally die in here before I comp another entrée.",
+  "The birthday song is playing in my head and I don't know why.",
+  "That goblin reminded me of the guy who always wants extra ranch.",
+  "I once took a $500 check and got a $6 tip. This dungeon has nothing on that.",
+  "Every time we advance I think about the void that got me written up.",
+  "That trap felt like when a table orders everything and then wants separate checks.",
+  "I need a modifier ticket for my emotional state right now.",
+  "Anyone else feel like management is watching us from beyond this door?",
+  "I've served campers for 4 hours. These monsters don't scare me.",
+  "Low-key these goblins tip better than some of our regulars.",
+  "I once had a table 'just want water' for 45 minutes. I know suffering.",
+  "This is what happens when you don't double-check your sidework.",
+  "Why is every corridor 86'd on atmosphere?",
+  "The special tonight is: survive. Just survive.",
+  // Kitchen meanness
+  "Line just fired the wrong table's food again. I can feel it.",
+  "Expo's going to 86 the healing potions right when we need them.",
+  "Every time we take damage it feels like the dishwasher went home early.",
+  "If the kitchen had a KDS, half these monsters would be dead already.",
+  "This is fine. Everything's fine. The kitchen's fine.",
+  "We need to communicate better. I've been saying this for months.",
+  // D&D-isms
+  "I rolled a nat 1 on my last guest interaction. Twice.",
+  "If this was Dark Souls we'd have rage-quit 20 minutes ago.",
+  "My character sheet says I have 'Allergy to Nonsense' as a flaw.",
+  "Ten gold says the boss has a gluten allergy.",
+  "I didn't roll high enough Charisma for this hallway.",
+  "This dungeon has a no-substitutions policy and I respect it.",
+  "My passive perception is through the roof and I still didn't see that coming.",
+  "Pretty sure I have a curse on me from a bad Yelp response.",
+  // Crude / frustrated
+  "I am 100% tip-pooling whatever loot we find.",
+  "If I die in here I'm calling out tomorrow.",
+  "Why are we even here tonight? We were already at capacity.",
+  "I need a manager. Can we get a manager? This boss needs a manager.",
+  "My feet hurt. I've been in this dungeon for three hours.",
+  "I'm probably fired. I might already be fired. It's fine.",
+  "Do you think we can 86 the whole dungeon? Like, just 86 it?",
+  "I've seen worse Saturday nights and I'll see worse ones again.",
+  "At least we don't have to do running side work after this.",
+  "Is now a good time to mention I never got my pre-shift drink?",
+  "I once served a table that clapped when the food came out. This is not that.",
+  "I've been at 5% health before. Different context but same energy.",
+  // Party dynamics
+  "Did you try suggesting the bottle? Always suggest the bottle.",
+  "Next time they ask for a recommendation, just say 'the special.' Always the special.",
+  "If we survive this I'm putting it on my resume.",
+  "I'm calling it — whoever dies first buys drinks after close.",
+  "Getting hit that hard reminds me of peak-hour on a holiday weekend.",
+  "HP's looking thin. Maybe we should have eaten family meal.",
+  "That was a power move. I would have panicked.",
+  "Someone needs to upsell harder. I'm not pointing fingers but I'm pointing fingers.",
+  "We need a team huddle. Not now obviously. But soon.",
+];
+
+const ENEMY_TAUNTS = [
+  "I've been waiting 10 years for someone to come clean me.",
+  "Your tips won't save you here.",
+  "I've seen better parties at a Tuesday two-for-one.",
+  "You call that an attack? I've had stronger complaints on Yelp.",
+  "Table for the afterlife. Party of you.",
+  "I'm not done with you. Much like a camper in the booth by the window.",
+  "Your damage output is worse than a void on a $200 check.",
+  "Come back when you have a reservation.",
+  "My special today is your defeat.",
+  "I've been standing here since the lunch rush. You're next.",
+  "You can't comp your way out of this one.",
+  "I eat adventurers like you for the prix fixe.",
+  "Split the check? There's nothing left to split.",
+  "No substitutions. No modifications. No mercy.",
+  "The kitchen said they can't rush your resurrection.",
+  "I don't care about your allergy. I never did.",
+  "I have no empathy and I do not feel pain. How's your shift going?",
+  "You should have called in sick today.",
+  "I've outlasted three full server rotations. You're nothing.",
+  "This is my section. My dungeon. My rules.",
+  "Your manager can't help you now.",
+  "I've been 86'd before. I came back stronger.",
+  "Not enough upsell. Not enough damage. Pathetic.",
+  "I see you brought dessert. You'll need it.",
+  "Last party that came through is still waiting on their drinks.",
+  "You're in the weeds and the weeds are me.",
+  "Two-top. Both want the check split six ways. That's you.",
+  "I'm going to need to see some ID before I let you die here.",
+  "Is this your first dungeon? It shows.",
+  "I've absorbed more damage from a birthday song than from your party.",
+];
+
 // ── DB helpers ────────────────────────────────────────────────────────────
 
 function db() {
@@ -426,6 +524,10 @@ export function startRun(questId = null, config = {}) {
     narrationQueue: [],
     lastTickAt: Date.now(),
     areaEnteredAt: Date.now(),
+    nextMobAttackAt: Date.now() + 5000,
+    lastBanterAt: 0,
+    lastEnemyTauntAt: 0,
+    slowPaceSince: null,
     config,
   };
 
@@ -492,9 +594,11 @@ export function addHero(playerId, bohRole = 'none') {
   const cls = getClass(bohRole);
   upsertHero(currentRun.id, playerId, cls);
 
+  const playerRow = db().prepare('SELECT alias, real_name, display_name FROM players WHERE id = ?').get(playerId);
+
   currentRun.heroes[playerId] = {
     playerId,
-    displayName: null, // filled on first order
+    displayName: playerRow?.alias || playerRow?.real_name || playerRow?.display_name || `Hero ${playerId}`,
     class: cls.name,
     classIcon: cls.icon,
     hp: cls.maxHp,
@@ -554,6 +658,9 @@ export function processOrder(orderData) {
   if (hasVoid && !hero.bonusMap?.voidImmune) {
     damageHero(player.id, 10);
     narrations.push({ type: 'void_backfire', message: narrator.onVoidBackfire(hero) });
+    // Apply Cursed debuff (20s) — stacks are replaced, not added
+    hero.debuffs = hero.debuffs.filter(d => d.id !== 'cursed');
+    hero.debuffs.push({ id: 'cursed', name: 'Cursed', emoji: '💀', expiresAt: Date.now() + 20000 });
     broadcast('boss_raid_hero_update', buildHeroPayload(player.id, hero));
   }
 
@@ -609,10 +716,26 @@ export function processOrder(orderData) {
     hasWeakness,
   });
 
-  // ── Dessert healing ───────────────────────────────────────────────────
+  // ── Dessert healing, buffs, and revival ──────────────────────────────
   if (hasDessert) {
     const healAmount = hero.bonusMap?.dessertHeal ? 15 * hero.bonusMap.dessertHeal : 15;
     healParty(healAmount);
+
+    // Dessert Rush buff on the selling hero (30s) — refresh if already active
+    hero.buffs = hero.buffs.filter(b => b.id !== 'dessert_rush');
+    hero.buffs.push({ id: 'dessert_rush', name: 'Dessert Rush', emoji: '🍰', expiresAt: Date.now() + 30000 });
+    broadcast('boss_raid_hero_update', buildHeroPayload(player.id, hero));
+
+    // Revive a random downed hero
+    const downedEntries = Object.entries(currentRun.heroes).filter(([, h]) => h.hp === 0);
+    if (downedEntries.length > 0) {
+      const [revivedId, revivedHero] = downedEntries[Math.floor(Math.random() * downedEntries.length)];
+      revivedHero.hp = Math.floor(revivedHero.maxHp * 0.25);
+      const reviveMsg = narrator.onRevive(revivedHero);
+      narrations.push({ type: 'revive', message: reviveMsg });
+      broadcast('boss_raid_hero_revive', { playerId: Number(revivedId), hp: revivedHero.hp, maxHp: revivedHero.maxHp });
+      broadcast('boss_raid_hero_update', buildHeroPayload(Number(revivedId), revivedHero));
+    }
   }
 
   // ── Boss phase transitions ────────────────────────────────────────────
@@ -711,6 +834,115 @@ function tick() {
     spawnMob(mobId);
     broadcastState();
     idleTickCount = 0;
+  }
+
+  // ── Expire buffs/debuffs ─────────────────────────────────────────────
+  const nowTick = Date.now();
+  for (const hero of Object.values(currentRun.heroes)) {
+    const prevBuffs = hero.buffs.length;
+    const prevDebuffs = hero.debuffs.length;
+    hero.buffs = hero.buffs.filter(b => !b.expiresAt || b.expiresAt > nowTick);
+    hero.debuffs = hero.debuffs.filter(d => !d.expiresAt || d.expiresAt > nowTick);
+    if (hero.buffs.length !== prevBuffs || hero.debuffs.length !== prevDebuffs) {
+      broadcast('boss_raid_hero_update', buildHeroPayload(hero.playerId, hero));
+    }
+  }
+
+  // ── Party banter ─────────────────────────────────────────────────────
+  const inCombat = !!(currentRun.currentEncounter && currentRun.currentEncounter.hp > 0);
+  const banterCooldown = inCombat ? 8000 : 15000;
+  if (nowTick - currentRun.lastBanterAt >= banterCooldown && Math.random() < 0.4) {
+    const aliveHeroes = Object.values(currentRun.heroes).filter(h => h.hp > 0);
+    if (aliveHeroes.length > 0) {
+      const speaker = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+      const line = narrator.onPartyBanter();
+      const entry = { eventType: 'partyBanter', speakerId: speaker.playerId, message: line, timestamp: new Date().toISOString() };
+      currentRun.narrationQueue.push(entry);
+      if (currentRun.narrationQueue.length > 50) currentRun.narrationQueue.shift();
+      logNarration(currentRun.id, 'partyBanter', line);
+      broadcast('boss_raid_narration', entry);
+      currentRun.lastBanterAt = nowTick;
+    }
+  }
+
+  // ── Enemy taunts (during combat only) ────────────────────────────────
+  if (inCombat && nowTick - currentRun.lastEnemyTauntAt >= 12000 && Math.random() < 0.3) {
+    const entry = { eventType: 'mobTaunt', message: narrator.onEnemyTaunt(), timestamp: new Date().toISOString() };
+    currentRun.narrationQueue.push(entry);
+    if (currentRun.narrationQueue.length > 50) currentRun.narrationQueue.shift();
+    logNarration(currentRun.id, 'mobTaunt', entry.message);
+    broadcast('boss_raid_narration', entry);
+    currentRun.lastEnemyTauntAt = nowTick;
+  }
+
+  // ── Slow pace: chip damage + hole drop ──────────────────────────────
+  const ratio = paceRatio();
+  if (ratio < 0.4) {
+    if (!currentRun.slowPaceSince) currentRun.slowPaceSince = nowTick;
+
+    // Chip damage: 1-3 HP per tick to a random alive hero
+    const chipTargets = Object.entries(currentRun.heroes).filter(([, h]) => h.hp > 0);
+    if (chipTargets.length > 0) {
+      const [chipId, chipHero] = chipTargets[Math.floor(Math.random() * chipTargets.length)];
+      const chipDmg = 1 + Math.floor(Math.random() * 3);
+      damageHero(Number(chipId), chipDmg);
+      if (chipHero.hp > 0) {
+        broadcast('boss_raid_hero_update', buildHeroPayload(Number(chipId), chipHero));
+      }
+    }
+
+    // Hole drop after 5 sustained minutes of pace < 0.4
+    if (nowTick - currentRun.slowPaceSince > 5 * 60 * 1000) {
+      const fallTargets = Object.entries(currentRun.heroes).filter(([, h]) => h.hp > 0);
+      if (fallTargets.length > 0) {
+        const [fallId, fallHero] = fallTargets[Math.floor(Math.random() * fallTargets.length)];
+        fallHero.hp = 0;
+        fallHero.downs = (fallHero.downs || 0) + 1;
+        const fallMsg = narrator.onHeroFell(fallHero);
+        narrate('hero_fell', fallMsg);
+        broadcast('boss_raid_hero_fell', { playerId: Number(fallId), heroName: fallHero.displayName, cause: 'slow_pace_hole' });
+        broadcast('boss_raid_hero_update', buildHeroPayload(Number(fallId), fallHero));
+        currentRun.slowPaceSince = nowTick; // Reset — won't fire again for 5 min
+        if (allHeroesDown()) {
+          setTimeout(() => endRun('defeat'), 2000);
+        }
+      }
+    }
+  } else if (ratio >= 0.8) {
+    // Recovery — reset the slow pace timer
+    currentRun.slowPaceSince = null;
+  }
+
+  // ── Enemy attacks party ───────────────────────────────────────────────
+  if (currentRun.currentEncounter && currentRun.currentEncounter.hp > 0) {
+    const now = Date.now();
+    if (now >= (currentRun.nextMobAttackAt || 0)) {
+      // Schedule next attack: 3-5s from now (bosses attack faster: 2-3s)
+      const minDelay = currentRun.currentEncounter.isBoss ? 2000 : 3000;
+      const maxDelay = currentRun.currentEncounter.isBoss ? 3000 : 5000;
+      currentRun.nextMobAttackAt = now + minDelay + Math.random() * (maxDelay - minDelay);
+
+      const aliveEntries = Object.entries(currentRun.heroes).filter(([, h]) => h.hp > 0);
+      if (aliveEntries.length > 0) {
+        const [targetId, targetHero] = aliveEntries[Math.floor(Math.random() * aliveEntries.length)];
+        const enc = currentRun.currentEncounter;
+        // Attack power: ~5% of mob max HP (bosses deal 2×)
+        const power = Math.max(5, Math.floor(enc.maxHp / 20));
+        const damage = enc.isBoss ? power * 2 : power;
+
+        damageHero(Number(targetId), damage);
+        broadcast('boss_raid_mob_attack', {
+          targetPlayerId: Number(targetId),
+          damage,
+          mobId: enc.id,
+          isBoss: enc.isBoss || false,
+        });
+
+        if (allHeroesDown()) {
+          setTimeout(() => endRun('defeat'), 2000);
+        }
+      }
+    }
   }
 }
 

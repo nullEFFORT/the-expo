@@ -8,8 +8,8 @@ const router = Router();
 
 const GAME_MODES = [
   { id: 'shake_n_bake', name: 'Shake N Bake', description: 'Split-screen racing. Sales = speed.', icon: '🏎️', available: true },
+  { id: 'boss_raid', name: 'Boss Raid', description: 'D&D dungeon crawl. The whole shift is your dungeon.', icon: '🐲', available: true },
   { id: 'fighter', name: 'Fighter', description: '1v1 tournament bracket. Coming soon.', icon: '🥊', available: false },
-  { id: 'boss_raid', name: 'Boss Raid', description: 'Team vs sales goal. Coming soon.', icon: '🐲', available: false },
 ];
 
 const GAME_IDS = new Set(GAME_MODES.map(g => g.id));

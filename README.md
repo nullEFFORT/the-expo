@@ -30,11 +30,55 @@ Split-screen 3D racing in a shared world. Each player gets their own camera view
 - **Check Race** — most checks closed
 - **Item Rush** — total items sold
 
+### 🐲 Boss Raid (D&D Dungeon Crawl) — **Alpha**
+The entire 4-hour shift plays out as a party adventure. No player control — the game plays itself. Your sales drive the party forward through a themed dungeon with rooms, minibosses, and a final boss.
+
+**How it works:**
+- **Auto-launches at 5:00 PM** when at least 3 players are in the lobby
+- **One party** — everyone on shift fights together
+- **Sales = damage** — every closed check attacks the current enemy
+- **Desserts heal** — upsells power big moments
+- **Voids backfire** — spells misfire, take self-damage
+- **Comps heal the enemy** — you just made the boss stronger
+- **Pace gate** — on a slow night, you literally cannot reach the final boss
+
+**State machine:** `tavern → overland → dungeon_entry → room_1 → miniboss_1 → room_2 → miniboss_2 → treasure → approach → boss_door → boss_fight → victory/defeat`
+
+**10 themed quests** (random selection per shift or manager pick):
+- The Tyrant's Feast (Dragon demands filet mignons)
+- The Saucier's Curse (Chef Mephisto and the mother sauce horror)
+- Grease Trap Abyss (Sentient fryer grievances)
+- The Expeditor's Revenge (Ghost haunts the pass)
+- Temple of the Lost Receipt (Mirror rooms, voids = wrong path)
+- Happy Hour Hellscape (2-for-1 demons)
+- The Walk-In Lich (Hot sales burn, cold dishes heal it)
+- Siege of Catering Castle (Wave defense)
+- The Birthday Wight (300-year birthday party)
+- Mount Corkage (Volcano crawl, wine = extinguisher)
+
+**Party classes** — determined by your BOH partner's role:
+| BOH Role | Class | Ability |
+|----------|-------|---------|
+| Line Cook | Warrior | +20% melee damage from entrees |
+| Sous Chef | Mage | Wine bottles do 3× AoE damage |
+| Dishwasher | Cleric | Void-immune, heals on desserts |
+| Prep Cook | Rogue | Appetizers give double-strike |
+| Expo | Paladin | Combo bonuses 2× |
+| (none) | Bard | Jack of all trades |
+
+**Presentation:**
+- Real sprite pack characters (soldier/orc from Tiny RPG pack) with idle/walk/attack/hurt/death animations
+- Infernus hellscape tile-based backgrounds per area
+- Speech bubbles over characters for party banter and enemy taunts
+- Scene cards for area transitions and boss intros
+- Live HP bars, buffs (🍰 Dessert Rush), debuffs (💀 Cursed)
+- Historical pace calculator gates the final boss room
+
+> **Status:** Alpha. The engine, narration, and combat math are working. Client rendering is under active debugging — see `BossRaidErrorBoundary.jsx` for the on-screen crash inspector.
+
 ### 🥊 Coming Soon
 - **Fighter** — 1v1 bracket tournaments, sales = damage, HP bars
-- **RPG Quest** — level up through a shift, unlock abilities, boss fights at milestones
 - **Battle Royale** — lowest seller gets eliminated every 30 minutes, last one standing wins
-- **Boss Raid** — whole team vs a shared sales goal, each order does damage
 
 More game skins can be added without touching the backend. The game engine is decoupled from the renderer.
 
@@ -44,10 +88,17 @@ More game skins can be added without touching the backend. The game engine is de
 
 ### Player Accounts
 - **One profile per employee** — tied to their Toast employee GUID
-- **Character builder** — dress your avatar from a modular sprite kit (skin tone, hair, shirt, eyes, pants, accessories)
+- **Character builder** — single anatomical sprite with modular addons (shirt hue, flair emoji, accent color)
 - **Alias** — pick a racing/fighting name that shows up in every game
 - **4-digit PIN** — log back in between shifts to check balance and redeem prizes
 - **Persistent coins** — earn from every game, spend whenever you want
+- **React Context** (`PlayerProvider`) holds session state across routes
+
+### Voting Lobby
+- Pre-shift lobby at `/tv` shows QR code + joined players + live vote counts
+- Players scan in, pick their avatar, then vote for tonight's game mode
+- Winning game auto-launches when the shift starts
+- Votes update in real time via SSE
 
 ### Coin Economy
 - **Earn coins** from game results and achievements
@@ -66,31 +117,29 @@ More game skins can be added without touching the backend. The game engine is de
 - Track redemption status (pending / fulfilled)
 - Manager fulfills redemptions from the admin panel
 
-### TV Display (Three.js 3D)
-- Split-screen viewports — hero layout (P1 big) or auto-grid
-- 3D models (FBX/GLTF) — swap in any kart/character pack
-- Shared world rendering — what you see is what everyone sees
-- Real collision detection between players
-- Scrolling scenery — trees, barriers, light poles, buildings
-- Power-up effects — boosts, particles, scale pops
-- Sale pop animations — big floating "+$X" when a check closes
-- Proximity warnings when competitors are close
+### TV Display
+- **Racing mode** — Three.js split-screen 3D viewports (hero layout or auto grid)
+- **Boss Raid mode** — 2D sprite scene with tile-based backgrounds, animated characters, speech bubbles, scene cards
+- **Lobby mode** — QR code + joined players + live vote counts
+- **Automatic mode switching** based on active game state
+- Error boundary wraps the Boss Raid renderer to surface crashes on-screen + in server logs
 - Announcer bar with play-by-play
-- QR code overlay for mid-game joining
 - Winner podium screen on game end
 
 ### Mobile Companion (PWA)
 - **Onboarding**: Pick your employee → create character → set PIN → done
 - **During race**: Clean pit-board view (position, score, leaderboard)
-- **Between races**: Shop, history, profile
-- **Tab nav**: 🏁 Race | 🛒 Shop
-- Scan QR to join an active race
+- **During Boss Raid**: Persistent adventurer HUD (class, HP, party status, buffs, current target)
+- **Between games**: Shop, history, profile, vote for next game
+- **Tab nav**: 🏁 Game | 🛒 Shop
+- Scan QR to join
 - Trash talk engine (30+ pre-made messages)
 - Add-to-homescreen (PWA)
 
 ### Admin Panel (`/hnic`)
 - PIN-protected
-- Start/stop games with configurable type and parameters
+- Start/stop games (races or Boss Raid)
+- Boss Raid controls: pick quest, seed historical pace from Toast, add heroes, force-end run
 - Layout mode selector (hero grid vs auto grid)
 - Toast POS configuration (client ID, secret, restaurant GUID)
 - Webhook URL display for Toast setup
@@ -101,23 +150,24 @@ More game skins can be added without touching the backend. The game engine is de
 
 ### Game Engine
 - Processes Toast order webhooks in real time
-- Configurable scoring by game type
+- Routes orders to the active game(s) — Shake N Bake and Boss Raid run in parallel when both are configured
 - Power-up detection: desserts, big checks ($100+), combos (5+ items), wine bottles
 - Spinout detection: voids, comps
-- Position recalculation with announcer text generation
 - Game-scoped join tokens — new QR per game, dead when game ends
+- Historical pace baseline pulled from Toast `/orders/v2/ordersBulk` (last 4 shifts same DOW)
 - **BOH partner abilities** — pair FOH server with kitchen staff for buffs
 
 ### BOH Partner System
-FOH server picks a kitchen partner at race start. Each BOH role has a special ability:
+FOH server picks a kitchen partner at race start. Each BOH role maps to a D&D class in Boss Raid and gives a buff in Shake N Bake.
 
-| Role | Ability | Mechanic |
-|------|---------|----------|
-| 🍳 Line Cook | Dessert Dynamo | Dessert boost lasts 2x longer |
-| 🥘 Sous Chef | Saucier Special | Wine/cocktail sales give extra boost |
-| 🧼 Dishwasher | Clean Machine | Immune to one void spinout per race |
-| 🥬 Prep Cook | Appetizer Ace | Appetizer sales give speed boost |
-| 📢 Expo | Combo King | Combo bonus at 3 items instead of 5 |
+| Role | Shake N Bake Ability | Boss Raid Class |
+|------|---------------------|------------------|
+| 🍳 Line Cook | Dessert boost lasts 2× longer | Warrior |
+| 🥘 Sous Chef | Wine/cocktail sales give extra boost | Mage |
+| 🧼 Dishwasher | Immune to one void spinout per race | Cleric |
+| 🥬 Prep Cook | Appetizer sales give speed boost | Rogue |
+| 📢 Expo | Combo bonus at 3 items instead of 5 | Paladin |
+| (none) | — | Bard |
 
 Both FOH and BOH share in the coin winnings — kitchen staff gets rewarded too.
 
@@ -129,10 +179,11 @@ Both FOH and BOH share in the coin winnings — kitchen staff gets rewarded too.
 |-------|-----------|
 | Backend | Node.js, Express, SQLite (better-sqlite3) |
 | Frontend | React 18, Vite |
-| 3D Engine | Three.js with FBXLoader |
+| 3D Engine | Three.js with FBXLoader (Shake N Bake) |
+| 2D Engine | CSS sprite-sheet animation (Boss Raid) |
 | Real-time | Server-Sent Events (SSE) |
 | Mobile | Progressive Web App (PWA) |
-| Deploy | Docker on macvlan (br0) |
+| Deploy | Docker on macvlan (br0) at `192.168.1.40:3005` |
 | POS | Toast API (OAuth2, webhooks) |
 
 ## Project Structure
@@ -140,37 +191,67 @@ Both FOH and BOH share in the coin winnings — kitchen staff gets rewarded too.
 ```
 the-expo/
 ├── server/
-│   ├── index.js              # Express entry point
+│   ├── index.js              # Express entry + debug/tv-error endpoint
 │   ├── db.js                 # SQLite schema + queries
 │   ├── sse.js                # SSE client manager
-│   ├── game-engine.js        # Scoring, power-ups, announcer
+│   ├── game-engine.js        # Shake N Bake scoring
 │   ├── toast-auth.js         # Toast OAuth token manager
+│   ├── games/
+│   │   └── boss-raid/
+│   │       ├── engine.js     # State machine, tick loop, pace, buffs
+│   │       ├── encounters.js # Mob pool definitions
+│   │       ├── quests.js     # 10 themed dungeons
+│   │       ├── narrator.js   # Flavor text generator + banter + taunts
+│   │       ├── classes.js    # BOH → class mapping + abilities
+│   │       ├── pace.js       # Historical pace calculator
+│   │       └── routes.js     # Boss Raid API endpoints
+│   ├── middleware/
+│   │   └── auth.js           # PIN + session guards
 │   └── routes/
-│       ├── webhook.js        # Toast order receiver
+│       ├── webhook.js        # Toast order receiver (routes to both games)
 │       ├── races.js          # Race CRUD + QR + SSE
 │       ├── players.js        # Registration, profiles
 │       ├── coins.js          # Balance, transactions, redemption
 │       ├── trashtalk.js      # Pre-made message system
+│       ├── games.js          # Game voting + lobby
 │       └── admin.js          # Admin API (PIN-protected)
 ├── client/
 │   └── src/
-│       ├── tv/TVApp.jsx                     # TV display shell
+│       ├── tv/
+│       │   ├── TVApp.jsx                  # TV shell — auto-switches modes
+│       │   ├── TVLobby.jsx                # Pre-shift voting screen
+│       │   ├── BossRaidTV.jsx             # Boss Raid main view
+│       │   ├── BossRaidScene.jsx          # Sprite scene + hero/enemy animation
+│       │   ├── BossRaidBackground.jsx     # Infernus tile backgrounds per area
+│       │   ├── BossRaidEffects.jsx        # Popups, bubbles, scene cards, banners
+│       │   └── BossRaidErrorBoundary.jsx  # On-screen crash inspector
 │       ├── games/
-│       │   └── shake-n-bake/                # Racing game mode
-│       │       ├── SplitScreenGame.jsx      # Three.js renderer
-│       │       ├── LayoutManager.js         # Viewport grid calculator
-│       │       ├── PlayerHUD.jsx            # Per-player overlay
-│       │       └── AnnouncerBar.jsx         # Play-by-play ticker
-│       ├── mobile/                          # Phone companion
-│       │   ├── Register.jsx                 # Multi-step onboarding
-│       │   ├── Dashboard.jsx                # Race view (simplified)
-│       │   ├── CoinShop.jsx                 # Prize shop
-│       │   ├── TrashTalk.jsx                # Message sender
-│       │   └── MobileApp.jsx                # Tab navigation
-│       └── admin/AdminApp.jsx               # Admin panel
-├── Dockerfile                # Multi-stage (alpine build + slim runtime)
-├── docker-compose.yml        # br0 macvlan deployment
-└── CLAUDE.md                 # Dev reference
+│       │   └── shake-n-bake/              # Racing game mode
+│       │       ├── SplitScreenGame.jsx    # Three.js renderer
+│       │       ├── LayoutManager.js       # Viewport grid calculator
+│       │       ├── PlayerHUD.jsx          # Per-player overlay
+│       │       └── AnnouncerBar.jsx       # Play-by-play ticker
+│       ├── mobile/                        # Phone companion
+│       │   ├── Register.jsx               # Multi-step onboarding
+│       │   ├── CharacterBuilder.jsx       # Avatar + sprite helpers
+│       │   ├── Dashboard.jsx              # Race view (simplified)
+│       │   ├── BossRaidHUD.jsx            # Adventurer HUD during raid
+│       │   ├── CoinShop.jsx               # Prize shop
+│       │   ├── TrashTalk.jsx              # Message sender
+│       │   └── MobileApp.jsx              # Tab navigation
+│       ├── admin/AdminApp.jsx             # Admin panel
+│       ├── context/PlayerContext.jsx      # Persistent player session
+│       └── hooks/useSSE.js                # SSE subscription hook
+├── public/models/
+│   ├── characters/
+│   │   ├── char_free/                     # Base player avatar (12-layer sprite)
+│   │   └── tiny_rpg_clean/
+│   │       ├── soldier/                   # Hero sprites (idle/walk/attack×3/hurt/death)
+│   │       └── orc/                       # Enemy sprites
+│   └── tilesets/infernus/                 # 639 hellscape tiles for Boss Raid
+├── Dockerfile                             # Multi-stage (alpine build + slim runtime)
+├── docker-compose.yml                     # br0 macvlan deployment
+└── CLAUDE.md                              # Dev reference
 ```
 
 ## Quick Start
@@ -184,14 +265,18 @@ Server: `http://localhost:3005` — Client: `http://localhost:5173`
 
 ### Docker
 ```bash
-docker compose build && docker compose up -d
+docker compose up -d --build
 ```
-
-### 3D Models
-Drop `.fbx` or `.glb` files into `client/public/models/`. The renderer loads them automatically and assigns different models to each player.
+Deploys to `192.168.1.40:3005` on the br0 macvlan network.
 
 ### Character Assets
-Sprite sheets in `client/public/models/characters/` power the avatar builder. Each sheet should be arranged in rows (skin tones, hair, shirts, etc.) with constant cell dimensions.
+- **Player avatars**: `client/public/models/characters/char_free/global.png` (12-layer anatomy, 8 walk frames)
+- **Boss Raid heroes**: `client/public/models/characters/tiny_rpg_clean/soldier/` (100×100 frames in horizontal strips)
+- **Boss Raid enemies**: `client/public/models/characters/tiny_rpg_clean/orc/`
+- **Boss Raid tilesets**: `client/public/models/tilesets/infernus/Infernus_Tiles/`
+
+### Racing 3D Models
+Drop `.fbx` or `.glb` files into `client/public/models/`. The renderer loads them automatically and assigns different models to each player.
 
 ## Toast POS Setup
 
@@ -199,7 +284,27 @@ Sprite sheets in `client/public/models/characters/` power the avatar builder. Ea
 2. Enter client ID + secret in admin panel (`/hnic`)
 3. Sync employee roster from the admin panel
 4. Configure Toast to send order webhooks to your `/api/webhook/orders` endpoint
-5. Each closed check fires the active game
+5. Each closed check fires the active game(s)
+
+## API Endpoints
+
+### Public
+- `GET /api/games` — list game modes with vote counts
+- `POST /api/games/vote` — cast vote (session required)
+- `GET /api/lobby/players` — voting lobby roster
+- `GET /api/boss-raid/state` — current run state
+- `GET /api/boss-raid/quests` — list available quests
+- `POST /api/webhook/orders` — Toast order receiver
+- `POST /api/webhook/test` — manual order simulation
+
+### Admin (PIN-protected via `x-admin-pin` header)
+- `POST /api/admin/boss-raid/start` — start a run with optional `questId` and `dailySpecials`
+- `POST /api/admin/boss-raid/end` — force-end the current run
+- `POST /api/admin/boss-raid/seed-history` — pull historical pace from Toast
+- `POST /api/admin/boss-raid/add-hero` — manually add a player to the party
+
+### Debug
+- `POST /api/debug/tv-error` — TV client posts React crash reports here; logged to `docker logs the-expo`
 
 ## Roadmap
 
@@ -217,21 +322,32 @@ Sprite sheets in `client/public/models/characters/` power the avatar builder. Ea
 - Admin panel with prize management
 - Sale pop animations
 
-**Phase 3: Player Accounts** (next)
-- [ ] Persistent player profiles tied to Toast employee GUIDs
-- [ ] Manager-triggered employee roster sync
-- [ ] First-login onboarding: pick employee → character builder → PIN
-- [ ] PIN login for returning players
-- [ ] Full modular character builder (every part of the sprite kit)
-- [ ] Race registration skips character creation for returning players
+**Phase 3: Player Accounts + Voting** ✅
+- Persistent player profiles tied to Toast employee GUIDs
+- Manager-triggered employee roster sync
+- First-login onboarding: pick employee → character builder → PIN
+- PIN login for returning players
+- Modular character builder (shirt hue, flair, accent color)
+- Pre-shift voting lobby with live SSE updates
 
-**Phase 4: More Games**
+**Phase 4: Boss Raid** 🚧 (alpha)
+- [x] Backend engine, state machine, tick loop
+- [x] 10 themed quests + 30+ mob definitions
+- [x] Pace calculator with historical baseline
+- [x] Sprite-based TV renderer (Tiny RPG pack)
+- [x] Infernus tile backgrounds per area
+- [x] Speech bubbles and scene cards
+- [x] Buffs/debuffs on party cards
+- [x] Mob auto-attack with real HP drops
+- [x] Slow-pace hole-drop mechanic (visual + engine)
+- [x] On-screen error boundary with server-side crash reporting
+- [ ] **[OPEN BUG]** Client renders blank after raid start — no heroes on map, screen flashes blank. Error boundary ships crash reports to `/api/debug/tv-error`; see `docker logs the-expo` for stack traces.
+
+**Phase 5: More Games**
 - [ ] Fighter (1v1 tournament bracket)
-- [ ] RPG Quest (level up through the shift)
 - [ ] Battle Royale (elimination mode)
-- [ ] Boss Raid (team vs sales goal)
 
-**Phase 5: Multi-Restaurant**
+**Phase 6: Multi-Restaurant**
 - [ ] Multiple Toast restaurants per install
 - [ ] Cross-location tournaments
 - [ ] Franchise leaderboards

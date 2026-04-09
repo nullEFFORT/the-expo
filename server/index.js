@@ -53,6 +53,17 @@ app.use('/api', coinsRouter);
 app.use('/api', gamesRouter);
 app.use('/api', bossRaidRouter);
 
+// Debug endpoint: TV client sends crash reports here so we can see them in
+// docker logs without needing a browser devtools connection.
+app.post('/api/debug/tv-error', (req, res) => {
+  const { message, stack, componentStack, ua, time } = req.body || {};
+  logger.error(`[TV CRASH] ${time || new Date().toISOString()} ${message || 'unknown'}`);
+  if (stack) logger.error(`[TV CRASH] stack:\n${stack}`);
+  if (componentStack) logger.error(`[TV CRASH] component stack:${componentStack}`);
+  if (ua) logger.error(`[TV CRASH] ua: ${ua}`);
+  res.json({ ok: true });
+});
+
 // Health check
 app.get('/health', (req, res) => {
   const clients = getClientStats();

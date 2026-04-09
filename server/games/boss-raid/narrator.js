@@ -62,6 +62,93 @@ export function onPartyBanter() {
     "*The Rogue practices the upsell pitch under their breath. 'Can I suggest...' They nail it.*",
     "*Someone's phone buzzes. It's a table requesting the check. In the dungeon. This is not how it works.*",
     "*The Cleric whispers a quick prayer over the dessert tray. It can't hurt.*",
+    "*'This dungeon smells like Table 14 on a Friday,' mutters someone. No one disagrees.*",
+    "*The Rogue eyes the nearest exit. Not to escape — to know where it is. Habit.*",
+    "*'I swear to god if we see another goblin asking for oat milk,' the Mage says into the silence.*",
+    "*'Last time I was this stressed I voided a \$300 check. Don't bring it up.' The party does not bring it up.*",
+    "*'Hey, anyone else see that table allergic to everything but gluten?' Pause. 'Yeah. Me neither.'*",
+    "*'If we die here, I'm putting this on a comp,' says the Rogue. Technically possible.*",
+    "*'If this was Dark Souls we'd be dead,' says the Mage. 'We ARE basically dead,' says the Cleric.*",
+    "*Someone in the party rolled a nat 1 on that last table. They do not say this out loud. Everyone knows.*",
+    "*'Why ARE we here?' The Warrior gestures at the dungeon. 'Paycheck,' they say. This is correct.*",
+    "*Someone is still thinking about the campers at Table 9. They have been thinking about them for twenty minutes.*",
+    "*'Split checks,' says the Cleric quietly, like a curse. 'Every. Single. Time.'*",
+    "*The Mage counts the modifier tickets they've handled this shift. They stop counting. It's not healthy.*",
+    "*The Warrior is remembering a birthday table. They will not say which one. The haunted look says enough.*",
+    "*'I have a 20% tip-out and a 3% bar. This dungeon is STILL more profitable,' says the Rogue.*",
+    "*'Upsell the dessert,' whispers the Cleric to no one. 'Always. Upsell. The dessert.'*",
+    "*The Paladin argues, quietly but firmly, that the dungeon appetizer sampler is better value than the entrées.*",
+    "*'My section has a 10-top that ordered separately,' says the Warrior. 'On accident. Allegedly.'*",
+    "*The Mage has an opinion about the new sauce recipe. The opinion is detailed. The opinion is strong. Now is not the time.*",
+    "*'The campers in the East Corridor haven't ordered water yet,' says the Rogue. 'They've been sitting since overland.'*",
+    "*'Did anyone actually explain the specials to the last table?' A silence. The Cleric slowly raises one hand.*",
+    "*The Warrior notes the enemy's weapons look expensive. 'Nice knives. Wrong hands,' they say.*",
+    "*'Nat 1 on the comp conversation,' mutters someone. 'I said on the house and they thought I meant the whole tab.'*",
+    "*The party's feet are giving detailed and specific feedback about the dungeon floor. It is not positive.*",
+    "*The Cleric has a theory about the boss. Involves a bad Yelp review and a personal vendetta. May be correct.*",
+    "*'I ran out of bread twice tonight,' says someone. 'The dungeon is low on bread too,' says the Mage. 'Symbolic.'*",
+    "*'Why do they always sit in the section furthest from the kitchen,' mutters the Warrior, eyeing the mob's position.*",
+    "*The Rogue is mentally composing their Glassdoor review. The dungeon would get two stars. Maybe three for atmosphere.*",
+    "*'If this encounter had tipped 18% we'd be through the boss door already,' says the Mage. The math checks out.*",
+    "*The party has collectively decided not to think about how much sidework is waiting. This lasts nine seconds.*",
+    "*'I've seen a 6-top ask for six separate checks on a shared appetizer,' says the Warrior. 'This dungeon? Nothing.'*",
+  ]);
+}
+
+// ─── ENEMY TAUNTS ──────────────────────────────────────────────────────────
+// Mobs and bosses trash-talking during combat.
+
+export function onEnemyTaunt() {
+  return pick([
+    '"I\'ve been waiting 10 years for someone to come clean me." — the dungeon',
+    '"Your tips won\'t save you here."',
+    '"Separate checks? After all this?"',
+    '"The 2-top at Table 7 was braver than you."',
+    '"You voided your last chance to win."',
+    '"I\'ve seen stronger parties break on a Tuesday."',
+    '"No modifications. Final answer."',
+    '"Your check average is... disappointing."',
+    '"I\'ve camped tables longer than this fight has lasted."',
+    '"The dungeon doesn\'t do birthdays. Stop asking."',
+    '"Is this your first dungeon? It feels like your first dungeon."',
+    '"Your upsell rate is why you\'re still in this corridor."',
+    '"I don\'t care if you\'re a regular. Pay full price."',
+    '"Table 14 put up a better fight than this."',
+    '"You can\'t comp your way out of this one."',
+    '"Last party through here at least had a Sommelier."',
+    '"This is what happens when you 86 the dessert menu."',
+    '"The kitchen already knows you\'re losing. They could tell from the ticket timing."',
+    '"I\'ve survived worse tip-outs than your damage output."',
+    '"You\'re not on pace and you know it."',
+    '"Ring in the comp. I dare you."',
+    '"Your modifier game is weak. The dungeon sees all modifiers."',
+    '"I am literally a fire-breathing void. And you voided a \$40 entrée. We are the same."',
+    '"They sent you? For this? The dungeon is almost insulted."',
+    '"The 6-top that sat here before you at least pre-bussed."',
+    '"I don\'t need a reservation to end your shift early."',
+    '"You think THIS is hard? Try explaining a 90-day-old sauce on a new menu."',
+    '"One more comp and I get a free entrée. Keep it up."',
+    '"Even the campers at Table 9 moved faster than this party."',
+    '"You had the weaknesses right there. You ordered fried apps anyway. Incredible."',
+  ]);
+}
+
+// ─── HERO FELL THROUGH HOLE ────────────────────────────────────────────────
+// Dramatic slow-pace punishment: sustained bad pace opens a pit.
+
+export function onHeroFell(hero) {
+  const name = (hero && hero.displayName) || 'A hero';
+  return pick([
+    `A sinkhole of expired invoices opens beneath ${name}!`,
+    `${name} trips over a pile of unsigned receipts and plunges into the abyss!`,
+    `The floor gives way — ${name} is swallowed by the debt collector's pit!`,
+    `${name} forgot to punch in and the dungeon punches back. They fall through the floor.`,
+    `The slow pace weakens the dungeon floor. ${name} discovers this personally.`,
+    `${name} stumbles into a pit of voided checks and vanishes into the darkness!`,
+    `A chasm of unfulfilled upsells opens beneath ${name}. They fall in. Sell something.`,
+    `${name} finds a secret passage. Downward. Against their will.`,
+    `The dungeon bills ${name} for the inactivity. In HP. All at once. They fall.`,
+    `${name} slips on a dropped comp and disappears through the floor.`,
   ]);
 }
 

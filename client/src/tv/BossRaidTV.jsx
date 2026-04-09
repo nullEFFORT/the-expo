@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import useSSE from '../hooks/useSSE.js';
 import { api } from '../utils/api.js';
 import { CharacterAvatar, useSharedWalkFrame } from '../mobile/CharacterBuilder.jsx';
+import BossRaidScene from './BossRaidScene.jsx';
+import { FlashOverlay, BossNameCard, PhaseBanner, SceneCard } from './BossRaidEffects.jsx';
 
 // ── Area theming ─────────────────────────────────────────────────────────────
 const AREA_THEME = {
@@ -22,6 +24,15 @@ const AREA_THEME = {
 
 const DEFAULT_THEME = { bg: '#0d0d1a', border: '#333', label: 'DUNGEON', emoji: '🏰  ⚔️  🕯️  ⚔️  🏰' };
 
+const CLASS_ICONS = {
+  Warrior: '⚔️',
+  Mage:    '🔮',
+  Cleric:  '✨',
+  Rogue:   '🗡️',
+  Paladin: '🛡️',
+  Bard:    '🎵',
+};
+
 const MOB_EMOJI = {
   boss:      '🐲',
   miniboss:  '👹',
@@ -41,18 +52,33 @@ const MOB_EMOJI = {
   npc:       '🧑',
 };
 
-const CLASS_ICONS = {
-  Warrior: '⚔️',
-  Mage:    '🔮',
-  Cleric:  '✨',
-  Rogue:   '🗡️',
-  Paladin: '🛡️',
-  Bard:    '🎵',
-};
+// ── HP Bar ────────────────────────────────────────────────────────────────────
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+function HPBar({ current, max, color = '#e94560', height = 8 }) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (current / max) * 100)) : 0;
+  const barColor = color === 'enemy'
+    ? (pct > 50 ? '#44cc44' : pct > 25 ? '#cccc00' : '#cc2222')
+    : color;
+  return (
+    <div style={{
+      height,
+      background: 'rgba(0,0,0,0.5)',
+      border: '1px solid rgba(255,255,255,0.1)',
+      overflow: 'hidden',
+    }}>
+      <div style={{
+        height: '100%',
+        width: `${pct}%`,
+        background: barColor,
+        transition: 'width 0.5s ease-out',
+      }} />
+    </div>
+  );
+}
 
-function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
+// ── Top Bar ───────────────────────────────────────────────────────────────────
+
+function TopBar({ questName, areaName, shiftClock, progressPercent, theme, progressPulse }) {
   const [time, setTime] = useState(new Date());
 
   useEffect(() => {
@@ -77,7 +103,6 @@ function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
         justifyContent: 'space-between',
         marginBottom: '8px',
       }}>
-        {/* Quest name */}
         <div style={{
           color: '#e94560',
           fontSize: '18px',
@@ -92,7 +117,6 @@ function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
           <span>{questName || 'BOSS RAID'}</span>
         </div>
 
-        {/* Area name */}
         <div style={{
           color: '#fff',
           fontSize: '22px',
@@ -106,7 +130,6 @@ function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
           {areaName || theme.label}
         </div>
 
-        {/* Clock */}
         <div style={{
           color: '#aaa',
           fontSize: '18px',
@@ -118,12 +141,11 @@ function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
         </div>
       </div>
 
-      {/* Progress bar */}
       <div style={{
         height: '8px',
         background: 'rgba(255,255,255,0.08)',
-        marginBottom: '0',
         overflow: 'hidden',
+        animation: progressPulse ? 'progressPulse 0.5s ease-out' : 'none',
       }}>
         <div style={{
           height: '100%',
@@ -148,53 +170,19 @@ function TopBar({ questName, areaName, shiftClock, progressPercent, theme }) {
   );
 }
 
-function HPBar({ current, max, color = '#e94560', height = 8 }) {
-  const pct = max > 0 ? Math.max(0, Math.min(100, (current / max) * 100)) : 0;
-  const barColor = pct > 50 ? '#44cc44' : pct > 25 ? '#cccc00' : '#cc2222';
-  return (
-    <div style={{
-      height,
-      background: 'rgba(0,0,0,0.5)',
-      border: '1px solid rgba(255,255,255,0.1)',
-      overflow: 'hidden',
-    }}>
-      <div style={{
-        height: '100%',
-        width: `${pct}%`,
-        background: color === 'enemy' ? barColor : color,
-        transition: 'width 0.5s ease-out',
-      }} />
-    </div>
-  );
-}
+// ── Enemy Card (side panel) ───────────────────────────────────────────────────
 
-function EnemyCard({ enemy, glowing }) {
+function EnemyCard({ enemy, enemyIsHit }) {
   if (!enemy) {
-    return (
-      <div style={{
-        width: '220px',
-        flexShrink: 0,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: '#333',
-        fontSize: '13px',
-        fontFamily: '"Courier New", monospace',
-        padding: '20px',
-        textAlign: 'center',
-      }}>
-        <div>
-          <div style={{ fontSize: '48px', marginBottom: '8px' }}>✅</div>
-          <div style={{ color: '#444' }}>AREA CLEAR</div>
-        </div>
-      </div>
-    );
+    // No enemy — don't show a card at all. The scene handles "traveling" visuals.
+    return null;
   }
 
   const emoji = enemy.emoji || MOB_EMOJI[enemy.type] || (enemy.isBoss ? '🐲' : enemy.isMiniboss ? '👹' : '👺');
-  const hpPct = enemy.maxHp > 0 ? (enemy.hp / enemy.maxHp) * 100 : 0;
   const hp = Math.max(0, enemy.hp || 0);
   const maxHp = enemy.maxHp || 100;
+  const hpPct = maxHp > 0 ? (hp / maxHp) * 100 : 0;
+  const isLowHp = hpPct < 25 && hpPct > 0;
 
   return (
     <div style={{
@@ -208,7 +196,6 @@ function EnemyCard({ enemy, glowing }) {
       padding: '20px 16px',
       gap: '10px',
     }}>
-      {/* Enemy type label */}
       <div style={{
         color: '#888',
         fontSize: '9px',
@@ -218,18 +205,21 @@ function EnemyCard({ enemy, glowing }) {
         {enemy.isBoss ? '● BOSS' : enemy.isMiniboss ? '◆ MINIBOSS' : '▸ ENCOUNTER'}
       </div>
 
-      {/* Big emoji */}
       <div style={{
-        fontSize: '80px',
+        fontSize: enemy.isBoss ? '96px' : '80px',
         lineHeight: 1,
-        filter: glowing ? `drop-shadow(0 0 20px #ffff00) drop-shadow(0 0 40px #ffaa00)` : 'none',
-        transition: 'filter 0.3s',
+        filter: enemyIsHit
+          ? 'brightness(10) saturate(0)'
+          : `drop-shadow(0 0 20px #ffff00) drop-shadow(0 0 40px #ffaa00)`,
+        transition: 'filter 0.15s',
         textAlign: 'center',
+        animation: isLowHp
+          ? 'enemyPanic 0.3s ease-in-out infinite'
+          : 'enemyBob 2.5s ease-in-out infinite',
       }}>
         {emoji}
       </div>
 
-      {/* Name */}
       <div style={{
         color: '#fff',
         fontSize: '14px',
@@ -241,7 +231,6 @@ function EnemyCard({ enemy, glowing }) {
         {enemy.name || enemy.type || 'UNKNOWN'}
       </div>
 
-      {/* HP bar */}
       <div style={{ width: '100%' }}>
         <div style={{
           display: 'flex',
@@ -259,7 +248,6 @@ function EnemyCard({ enemy, glowing }) {
         <HPBar current={hp} max={maxHp} color="enemy" height={10} />
       </div>
 
-      {/* Weakness hint */}
       {enemy.weaknesses && enemy.weaknesses.length > 0 && (
         <div style={{
           color: '#888',
@@ -274,7 +262,6 @@ function EnemyCard({ enemy, glowing }) {
         </div>
       )}
 
-      {/* Flavor text */}
       {enemy.flavorText && (
         <div style={{
           color: '#555',
@@ -292,164 +279,7 @@ function EnemyCard({ enemy, glowing }) {
   );
 }
 
-function Scene({ heroes, enemy, theme, attackEffects, sharedFrame }) {
-  const enemyEmoji = enemy
-    ? (enemy.emoji || MOB_EMOJI[enemy.type] || (enemy.isBoss ? '🐲' : '👺'))
-    : null;
-
-  const heroList = Array.isArray(heroes)
-    ? heroes
-    : Object.entries(heroes || {}).map(([id, h]) => ({ id, ...h }));
-
-  const aliveHeroes = heroList.filter(h => (h.currentHp ?? h.hp ?? 1) > 0);
-  const downedHeroes = heroList.filter(h => (h.currentHp ?? h.hp ?? 1) <= 0);
-
-  return (
-    <div style={{
-      flex: 1,
-      position: 'relative',
-      overflow: 'hidden',
-      background: theme.bg,
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-    }}>
-      {/* Area emoji decoration (background) */}
-      <div style={{
-        position: 'absolute',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        fontSize: '48px',
-        opacity: 0.06,
-        letterSpacing: '24px',
-        whiteSpace: 'nowrap',
-        userSelect: 'none',
-        pointerEvents: 'none',
-      }}>
-        {theme.emoji}
-      </div>
-
-      {/* Enemy display */}
-      {enemyEmoji && (
-        <div style={{
-          position: 'absolute',
-          top: '15%',
-          right: '20%',
-          fontSize: '100px',
-          lineHeight: 1,
-          animation: 'enemyBob 3s ease-in-out infinite',
-          filter: `drop-shadow(0 0 15px ${theme.border})`,
-        }}>
-          {enemyEmoji}
-        </div>
-      )}
-
-      {/* Attack effects */}
-      {attackEffects.map((fx, i) => (
-        <div key={fx.id} style={{
-          position: 'absolute',
-          top: fx.y ?? '30%',
-          right: fx.x ?? '25%',
-          color: fx.isHeal ? '#44cc44' : '#ffcc00',
-          fontSize: fx.isCrit ? '36px' : '28px',
-          fontFamily: '"Courier New", monospace',
-          fontWeight: 'bold',
-          animation: 'damageFloat 1.5s ease-out forwards',
-          textShadow: fx.isCrit ? '0 0 12px #ffaa00' : '0 0 8px #ff4400',
-          zIndex: 100,
-          pointerEvents: 'none',
-        }}>
-          {fx.isHeal ? '+' : '-'}{fx.amount}
-          {fx.isCrit && <span style={{ fontSize: '18px' }}> CRIT!</span>}
-        </div>
-      ))}
-
-      {/* Party row at bottom */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-        gap: '12px',
-        padding: '0 20px 16px',
-        position: 'relative',
-        zIndex: 10,
-      }}>
-        {/* Downed heroes — grayed out, lying flat */}
-        {downedHeroes.map(hero => (
-          <div key={hero.id || hero.playerId} style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '4px',
-            opacity: 0.35,
-            filter: 'grayscale(1)',
-            transform: 'rotate(90deg)',
-          }}>
-            <CharacterAvatar
-              config={hero.characterConfig || {}}
-              scale={2}
-              sharedFrame={0}
-            />
-          </div>
-        ))}
-
-        {/* Alive heroes — walking */}
-        {aliveHeroes.map(hero => (
-          <div key={hero.id || hero.playerId} style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '4px',
-            animation: 'heroBob 2s ease-in-out infinite',
-            filter: `drop-shadow(0 0 6px ${hero.characterConfig?.accentColor || hero.accentColor || '#e94560'}88)`,
-          }}>
-            <CharacterAvatar
-              config={hero.characterConfig || {}}
-              scale={2.5}
-              sharedFrame={sharedFrame}
-            />
-          </div>
-        ))}
-      </div>
-
-      {/* No encounter indicator */}
-      {!enemyEmoji && heroList.length > 0 && (
-        <div style={{
-          position: 'absolute',
-          top: '25%',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          color: '#555',
-          fontSize: '13px',
-          fontFamily: '"Courier New", monospace',
-          letterSpacing: '2px',
-          textAlign: 'center',
-        }}>
-          ADVANCING...
-        </div>
-      )}
-
-      {/* Empty state */}
-      {heroList.length === 0 && (
-        <div style={{
-          position: 'absolute',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          color: '#333',
-          fontSize: '14px',
-          fontFamily: '"Courier New", monospace',
-          textAlign: 'center',
-          letterSpacing: '2px',
-        }}>
-          AWAITING ADVENTURERS
-        </div>
-      )}
-    </div>
-  );
-}
+// ── Party Status Panel ────────────────────────────────────────────────────────
 
 function PartyStatusPanel({ heroes }) {
   const heroList = Array.isArray(heroes)
@@ -486,7 +316,6 @@ function PartyStatusPanel({ heroes }) {
       flexDirection: 'column',
       overflow: 'hidden',
     }}>
-      {/* Header */}
       <div style={{
         padding: '10px 14px 8px',
         borderBottom: '1px solid rgba(255,255,255,0.08)',
@@ -499,7 +328,6 @@ function PartyStatusPanel({ heroes }) {
         PARTY ({heroList.length})
       </div>
 
-      {/* Scrollable hero cards */}
       <div style={{
         flex: 1,
         overflowY: 'auto',
@@ -515,6 +343,7 @@ function PartyStatusPanel({ heroes }) {
           const accentColor = hero.characterConfig?.accentColor || hero.accentColor || '#e94560';
           const heroClass = hero.class || 'Bard';
           const buffs = hero.buffs || [];
+          const debuffs = hero.debuffs || [];
 
           return (
             <div key={hero.id || hero.playerId} style={{
@@ -530,7 +359,6 @@ function PartyStatusPanel({ heroes }) {
               transition: 'all 0.3s',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {/* Tiny avatar */}
                 <div style={{ flexShrink: 0, opacity: isDowned ? 0.4 : 1 }}>
                   <CharacterAvatar
                     config={hero.characterConfig || {}}
@@ -539,7 +367,6 @@ function PartyStatusPanel({ heroes }) {
                   />
                 </div>
 
-                {/* Name + class */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{
                     display: 'flex',
@@ -595,33 +422,60 @@ function PartyStatusPanel({ heroes }) {
                     </>
                   )}
 
-                  {/* Buffs */}
-                  {buffs.length > 0 && (
+                  {(buffs.length > 0 || debuffs.length > 0) && (
                     <div style={{
                       display: 'flex',
-                      gap: '4px',
+                      gap: '3px',
                       marginTop: '4px',
                       flexWrap: 'wrap',
                     }}>
-                      {buffs.slice(0, 4).map((buff, i) => (
-                        <div key={i} style={{
-                          background: 'rgba(255,215,0,0.15)',
-                          border: '1px solid #aa8800',
-                          padding: '1px 4px',
+                      {buffs.slice(0, 3).map((buff, i) => {
+                        const label = typeof buff === 'string' ? buff : (buff.emoji ? `${buff.emoji}${buff.name || ''}` : buff.name || '?');
+                        return (
+                          <div key={`b${i}`} style={{
+                            background: 'rgba(255,215,0,0.15)',
+                            border: '1px solid #aa8800',
+                            padding: '1px 4px',
+                            fontSize: '9px',
+                            fontFamily: '"Courier New", monospace',
+                            color: '#ccaa00',
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {label}
+                          </div>
+                        );
+                      })}
+                      {debuffs.slice(0, 3).map((debuff, i) => {
+                        const label = typeof debuff === 'string' ? debuff : (debuff.emoji ? `${debuff.emoji}${debuff.name || ''}` : debuff.name || '?');
+                        return (
+                          <div key={`d${i}`} style={{
+                            background: 'rgba(180,0,60,0.18)',
+                            border: '1px solid #880033',
+                            padding: '1px 4px',
+                            fontSize: '9px',
+                            fontFamily: '"Courier New", monospace',
+                            color: '#cc4466',
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {label}
+                          </div>
+                        );
+                      })}
+                      {(buffs.length + debuffs.length) > 6 && (
+                        <div style={{
                           fontSize: '9px',
                           fontFamily: '"Courier New", monospace',
-                          color: '#ccaa00',
-                          whiteSpace: 'nowrap',
+                          color: '#555',
+                          padding: '1px 2px',
                         }}>
-                          {typeof buff === 'string' ? buff : buff.name || '?'}
+                          +{buffs.length + debuffs.length - 6}
                         </div>
-                      ))}
+                      )}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Down red X overlay */}
               {isDowned && (
                 <div style={{
                   position: 'absolute',
@@ -641,6 +495,8 @@ function PartyStatusPanel({ heroes }) {
     </div>
   );
 }
+
+// ── Narration Ticker ──────────────────────────────────────────────────────────
 
 function NarrationTicker({ lines }) {
   const containerRef = useRef(null);
@@ -662,7 +518,6 @@ function NarrationTicker({ lines }) {
       overflowY: 'hidden',
       position: 'relative',
     }}>
-      {/* Gradient fade top */}
       <div style={{
         position: 'absolute',
         top: 0,
@@ -685,7 +540,7 @@ function NarrationTicker({ lines }) {
               fontStyle: 'italic',
               lineHeight: '1.5',
               marginBottom: '2px',
-              animation: isNewest ? 'narrationIn 0.4s ease-out' : 'none',
+              animation: isNewest ? 'narrationSlideIn 0.4s ease-out' : 'none',
               transition: 'color 0.5s, font-size 0.3s',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -701,7 +556,7 @@ function NarrationTicker({ lines }) {
   );
 }
 
-// ── Victory / Defeat overlay ─────────────────────────────────────────────────
+// ── Victory / Defeat Cinematic ────────────────────────────────────────────────
 
 function EndCinematic({ outcome, questName }) {
   const isVictory = outcome === 'victory';
@@ -720,7 +575,7 @@ function EndCinematic({ outcome, questName }) {
         fontSize: '120px',
         lineHeight: 1,
         marginBottom: '24px',
-        animation: 'pulse 2s ease-in-out infinite',
+        animation: 'endPulse 2s ease-in-out infinite',
       }}>
         {isVictory ? '🏆' : '💀'}
       </div>
@@ -743,10 +598,6 @@ function EndCinematic({ outcome, questName }) {
       }}>
         {questName || 'BOSS RAID'} — SHIFT COMPLETE
       </div>
-      <style>{`
-        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-        @keyframes cinematicFade { from { opacity: 0; } to { opacity: 1; } }
-      `}</style>
     </div>
   );
 }
@@ -759,62 +610,301 @@ const INITIAL_NARRATION = [
   'The dungeon will not fall easily. Sell well, adventurers.',
 ];
 
+// Mob attack interval: visual-only enemy lunge every 4-6 seconds
+const MOB_ATTACK_MIN_MS = 4000;
+const MOB_ATTACK_MAX_MS = 7000;
+
+let popupIdCounter = 0;
+function nextPopupId() { return ++popupIdCounter; }
+
 export default function BossRaidTV() {
   const [raidState, setRaidState] = useState(null);
-  const [narrationLines, setNarrationLines] = useState(INITIAL_NARRATION);
-  const [attackEffects, setAttackEffects] = useState([]);
-  const [enemyGlowing, setEnemyGlowing] = useState(false);
-  const nextEffectId = useRef(0);
   const sharedFrame = useSharedWalkFrame();
 
-  // Load initial state
+  // Hero animations
+  const [attackingHeroId, setAttackingHeroId] = useState(null);
+  const [damagedHeroIds, setDamagedHeroIds] = useState(new Set());
+  const [revivingHeroIds, setRevivingHeroIds] = useState(new Set());
+
+  // Enemy animations
+  const [enemyIsHit, setEnemyIsHit] = useState(false);
+  const [enemyIsAttacking, setEnemyIsAttacking] = useState(false);
+  const [enemyIsDying, setEnemyIsDying] = useState(false);
+  const [isBossEntry, setIsBossEntry] = useState(false);
+
+  // Popups: per-hero and on-enemy
+  const [heroPopups, setHeroPopups] = useState({});   // { [playerId]: [{id, amount, isCrit, isHeal}] }
+  const [enemyPopups, setEnemyPopups] = useState([]); // [{id, amount, isCrit, isHeal}]
+
+  // Death bursts
+  const [deathBursts, setDeathBursts] = useState([]);
+
+  // Screen effects
+  const [flashOverlays, setFlashOverlays] = useState([]);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [bossNameCard, setBossNameCard] = useState(null);   // {name, emoji}
+  const [phaseBanner, setPhaseBanner] = useState(null);     // phase number
+  const [progressPulse, setProgressPulse] = useState(false);
+
+  // Speech bubbles: max 2 active, queue the rest
+  // activeBubbles: [{id, text, targetType('hero'|'enemy'), targetId}]
+  const [activeBubbles, setActiveBubbles] = useState([]);
+  const bubbleQueueRef = useRef([]);
+
+  // Scene card: for area transitions, boss intros, story beats
+  const [sceneCard, setSceneCard] = useState(null); // {id, text} | null
+
+  const nextEffectId = useRef(0);
+  const mobAttackTimer = useRef(null);
+  const prevHeroHp = useRef({});
+  const prevEncounterId = useRef(null);
+  const lastAttackingHeroRef = useRef(null);
+
+  // ── Add popup helper ────────────────────────────────────────────────────────
+
+  const addEnemyPopup = useCallback((amount, isCrit, isHeal) => {
+    const id = nextPopupId();
+    setEnemyPopups(prev => prev.length >= 8 ? [...prev.slice(-7), { id, amount, isCrit, isHeal }] : [...prev, { id, amount, isCrit, isHeal }]);
+  }, []);
+
+  const addHeroPopup = useCallback((playerId, amount, isCrit, isHeal) => {
+    const id = nextPopupId();
+    setHeroPopups(prev => {
+      const existing = prev[playerId] || [];
+      const trimmed = existing.length >= 4 ? existing.slice(-3) : existing;
+      return { ...prev, [playerId]: [...trimmed, { id, amount, isCrit, isHeal }] };
+    });
+  }, []);
+
+  const removeEnemyPopup = useCallback((id) => {
+    setEnemyPopups(prev => prev.filter(p => p.id !== id));
+  }, []);
+
+  const removeHeroPopup = useCallback((playerId, id) => {
+    setHeroPopups(prev => {
+      const list = (prev[playerId] || []).filter(p => p.id !== id);
+      return { ...prev, [playerId]: list };
+    });
+  }, []);
+
+  // ── Flash overlay ───────────────────────────────────────────────────────────
+
+  const addFlash = useCallback((color, duration = 200) => {
+    const id = ++nextEffectId.current;
+    setFlashOverlays(prev => [...prev, { id, color, duration }]);
+    setTimeout(() => setFlashOverlays(prev => prev.filter(f => f.id !== id)), duration + 50);
+  }, []);
+
+  // ── Speech bubble queue ─────────────────────────────────────────────────────
+
+  const enqueueBubble = useCallback((bubble) => {
+    setActiveBubbles(prev => {
+      if (prev.length < 2) return [...prev, bubble];
+      bubbleQueueRef.current.push(bubble);
+      return prev;
+    });
+  }, []);
+
+  const dismissBubble = useCallback((id) => {
+    setActiveBubbles(prev => {
+      const next = prev.filter(b => b.id !== id);
+      const queue = bubbleQueueRef.current;
+      if (queue.length > 0 && next.length < 2) {
+        return [...next, queue.shift()];
+      }
+      return next;
+    });
+  }, []);
+
+  // Derive per-target bubble maps from activeBubbles
+  const heroBubblesMap = {};
+  let currentEnemyBubble = null;
+  for (const b of activeBubbles) {
+    if (b.targetType === 'hero' && b.targetId) {
+      heroBubblesMap[b.targetId] = b;
+    } else if (b.targetType === 'enemy') {
+      currentEnemyBubble = b;
+    }
+  }
+
+  const shake = useCallback(() => {
+    setShakeKey(k => k + 1);
+  }, []);
+
+  // ── Mob auto-attack loop ────────────────────────────────────────────────────
+
+  const scheduleMobAttack = useCallback(() => {
+    const delay = MOB_ATTACK_MIN_MS + Math.random() * (MOB_ATTACK_MAX_MS - MOB_ATTACK_MIN_MS);
+    mobAttackTimer.current = setTimeout(() => {
+      setRaidState(prev => {
+        if (!prev?.currentEncounter) return prev;
+        const heroes = Array.isArray(prev.heroes)
+          ? prev.heroes
+          : Object.values(prev.heroes || {});
+        const aliveHeroes = heroes.filter(h => (h.currentHp ?? h.hp ?? 1) > 0);
+        if (aliveHeroes.length === 0) return prev;
+
+        // Pick random alive hero to "hit"
+        const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+        const targetId = target.id || target.playerId;
+        const visualDmg = 5 + Math.floor(Math.random() * 20);
+
+        // Trigger enemy lunge
+        setEnemyIsAttacking(true);
+        setTimeout(() => setEnemyIsAttacking(false), 500);
+
+        // Flash targeted hero red after short delay
+        setTimeout(() => {
+          setDamagedHeroIds(prev => new Set([...prev, targetId]));
+          addHeroPopup(targetId, visualDmg, false, false);
+          setTimeout(() => {
+            setDamagedHeroIds(prev => {
+              const next = new Set(prev);
+              next.delete(targetId);
+              return next;
+            });
+          }, 300);
+        }, 250);
+
+        // Small screen shake
+        setTimeout(shake, 200);
+
+        return prev;
+      });
+
+      scheduleMobAttack();
+    }, delay);
+  }, [addHeroPopup, shake]);
+
+  useEffect(() => {
+    scheduleMobAttack();
+    return () => {
+      if (mobAttackTimer.current) clearTimeout(mobAttackTimer.current);
+    };
+  }, [scheduleMobAttack]);
+
+  // ── Initial state load ──────────────────────────────────────────────────────
+
   useEffect(() => {
     api.getBossRaidState?.().then(data => {
       if (data) {
         setRaidState(data);
-        if (data.narrationLog && data.narrationLog.length > 0) {
-          setNarrationLines(data.narrationLog.slice(-4).map(n => n.message || n));
-        }
+        // Seed HP tracking
+        const heroes = Array.isArray(data.heroes)
+          ? data.heroes
+          : Object.values(data.heroes || {});
+        heroes.forEach(h => {
+          const id = h.id || h.playerId;
+          prevHeroHp.current[id] = h.currentHp ?? h.hp ?? 0;
+        });
       }
     }).catch(() => {});
   }, []);
 
-  // SSE handlers
+  // ── SSE Handlers ────────────────────────────────────────────────────────────
+
   const onBossRaidState = useCallback((data) => {
     setRaidState(data);
   }, []);
 
   const onBossRaidNarration = useCallback((data) => {
-    setNarrationLines(prev => {
-      const line = data.message || data;
-      return [...prev.slice(-19), line];
-    });
-  }, []);
+    const text = data.message || (typeof data === 'string' ? data : '');
+    if (!text) return;
+
+    const eventType = data.eventType || data.type || '';
+
+    // Route by eventType
+    switch (eventType) {
+      // ── Scene cards: area changes, story beats, boss intros ──
+      case 'encounterStart':
+      case 'areaChange':
+      case 'intro':
+      case 'bossIntro':
+      case 'areaIntro': {
+        const id = nextPopupId();
+        setSceneCard({ id, text });
+        break;
+      }
+
+      // ── Speech bubbles: character dialogue, taunts, banter ──
+      case 'heroTaunt':
+      case 'partyBanter':
+      case 'dialogue': {
+        const targetId = data.playerId || lastAttackingHeroRef.current;
+        enqueueBubble({
+          id: nextPopupId(),
+          text,
+          targetType: 'hero',
+          targetId,
+        });
+        break;
+      }
+      case 'mobTaunt':
+      case 'enemyDialogue': {
+        enqueueBubble({
+          id: nextPopupId(),
+          text,
+          targetType: 'enemy',
+          targetId: null,
+        });
+        break;
+      }
+
+      // ── Skip: visuals already handle combat events ──
+      case 'heroAttack':
+      case 'bigHit':
+      case 'heroDamage':
+      case 'critHit':
+        break;
+
+      // ── Victory/defeat handled by game state ──
+      case 'victory':
+      case 'defeat':
+        break;
+
+      // ── Fallback: unknown types → scene card if feels like scene-setting, else skip ──
+      default:
+        if (!eventType) break; // no type = legacy event, skip silently
+        // Anything else with a type goes to scene card as a catch-all
+        if (text.length > 30) {
+          const id = nextPopupId();
+          setSceneCard({ id, text });
+        }
+        break;
+    }
+  }, [enqueueBubble]);
 
   const onBossRaidDamage = useCallback((data) => {
-    const id = nextEffectId.current++;
-    const fx = {
-      id,
-      amount: Math.round(data.amount || data.damage || 0),
-      isCrit: data.isCrit || false,
-      isHeal: data.isHeal || false,
-      x: `${15 + Math.random() * 20}%`,
-      y: `${15 + Math.random() * 20}%`,
-    };
-    setAttackEffects(prev => [...prev, fx]);
-    setTimeout(() => {
-      setAttackEffects(prev => prev.filter(e => e.id !== id));
-    }, 1500);
+    const amount = Math.round(data.amount || data.damage || 0);
+    const isCrit = data.isCrit || data.crit || false;
+    const isHeal = data.heal || data.isHeal || false;
 
-    // Enemy glow on weak-hit
-    if (data.isWeakHit) {
-      setEnemyGlowing(true);
-      setTimeout(() => setEnemyGlowing(false), 800);
+    // Track last attacker for bubble targeting
+    if (data.playerId) lastAttackingHeroRef.current = data.playerId;
+
+    // Show popup at enemy position
+    addEnemyPopup(amount, isCrit, isHeal);
+
+    // Hero attack animation
+    if (data.playerId) {
+      setAttackingHeroId(data.playerId);
+      setTimeout(() => setAttackingHeroId(null), 400);
     }
-  }, []);
+
+    // Enemy hit flash
+    setEnemyIsHit(true);
+    setTimeout(() => setEnemyIsHit(false), 200);
+
+    // Big hit = shake
+    if (isCrit || amount > 150) {
+      shake();
+      addFlash('rgba(255,200,0,0.1)', 150);
+    }
+  }, [addEnemyPopup, shake, addFlash]);
 
   const onBossRaidHeroUpdate = useCallback((data) => {
     if (!data.playerId) return;
+
     setRaidState(prev => {
       if (!prev) return prev;
       const heroes = Array.isArray(prev.heroes)
@@ -829,36 +919,145 @@ export default function BossRaidTV() {
           };
       return { ...prev, heroes };
     });
-  }, []);
+
+    // Detect HP changes for damage / revive animations
+    const newHp = data.hp ?? data.currentHp;
+    const oldHp = prevHeroHp.current[data.playerId] ?? newHp;
+
+    if (newHp !== undefined && newHp < oldHp) {
+      // Took damage
+      const dmg = oldHp - newHp;
+      setDamagedHeroIds(prev => new Set([...prev, data.playerId]));
+      addHeroPopup(data.playerId, Math.round(dmg), false, false);
+      setTimeout(() => {
+        setDamagedHeroIds(prev => {
+          const next = new Set(prev);
+          next.delete(data.playerId);
+          return next;
+        });
+      }, 300);
+    } else if (newHp !== undefined && newHp > 0 && oldHp <= 0) {
+      // Revived
+      setRevivingHeroIds(prev => new Set([...prev, data.playerId]));
+      addFlash('rgba(255,220,0,0.15)', 400);
+      setTimeout(() => {
+        setRevivingHeroIds(prev => {
+          const next = new Set(prev);
+          next.delete(data.playerId);
+          return next;
+        });
+      }, 600);
+    }
+
+    if (newHp !== undefined) {
+      prevHeroHp.current[data.playerId] = newHp;
+    }
+  }, [addHeroPopup, addFlash]);
 
   const onBossRaidEncounter = useCallback((data) => {
+    // Death burst on previous encounter position before new one arrives
+    const burstId = ++nextEffectId.current;
+    setDeathBursts(prev => [...prev, { id: burstId, x: '60%', y: '20%' }]);
+
     setRaidState(prev => prev ? { ...prev, currentEncounter: data } : prev);
-    if (data.name || data.type) {
-      setNarrationLines(prev => [
-        ...prev.slice(-19),
-        `⚔️ A ${data.name || data.type} appears!`,
-      ]);
+
+    // Boss entry drama
+    if (data.isBoss) {
+      const emoji = data.emoji || MOB_EMOJI[data.type] || '🐲';
+      setBossNameCard({ name: data.name || 'THE BOSS', emoji });
+      addFlash('rgba(255,0,0,0.3)', 400);
+      shake();
+      setTimeout(shake, 150);
+    } else if (data.isMiniboss) {
+      addFlash('rgba(200,0,0,0.2)', 300);
+      shake();
+      // Miniboss gets a scene card too
+      if (data.name) {
+        setSceneCard({ id: nextPopupId(), text: `⚡ ${data.name} blocks the path!` });
+      }
+    } else if (data.name || data.type) {
+      // Regular encounter: enemy speech bubble taunt if available, else nothing
+      const enemyName = data.name || data.type;
+      if (data.entryTaunt) {
+        enqueueBubble({ id: nextPopupId(), text: data.entryTaunt, targetType: 'enemy', targetId: null });
+      }
     }
-  }, []);
+
+    // Mark boss entry animation
+    setIsBossEntry(true);
+    setTimeout(() => setIsBossEntry(false), 800);
+  }, [addFlash, shake, enqueueBubble]);
 
   const onBossRaidAreaChange = useCallback((data) => {
-    setRaidState(prev => prev ? { ...prev, currentArea: data.area, progressPercent: data.progressPercent } : prev);
-    if (data.area) {
-      const theme = AREA_THEME[data.area] || DEFAULT_THEME;
-      setNarrationLines(prev => [
-        ...prev.slice(-19),
-        `🗺️ The party enters: ${theme.label}`,
-      ]);
+    setRaidState(prev => prev
+      ? { ...prev, currentArea: data.area || data.to, progressPercent: data.progressPercent }
+      : prev
+    );
+
+    if (data.area || data.to) {
+      const areaKey = (data.area || data.to).toString().toUpperCase();
+      const theme = AREA_THEME[areaKey] || DEFAULT_THEME;
+      const areaLabel = data.areaName || theme.label;
+      setSceneCard({ id: nextPopupId(), text: `The party enters ${areaLabel}...` });
+      addFlash('rgba(0,0,0,0.6)', 600);
     }
-  }, []);
+  }, [addFlash]);
 
-  const onBossRaidVictory = useCallback((data) => {
+  const onBossRaidBossPhase = useCallback((data) => {
+    const phase = data.phase || 2;
+    setPhaseBanner(phase);
+    addFlash('rgba(255,0,0,0.4)', 500);
+    shake();
+    setTimeout(shake, 200);
+    setTimeout(shake, 400);
+  }, [addFlash, shake]);
+
+  const onBossRaidVictory = useCallback(() => {
     setRaidState(prev => prev ? { ...prev, outcome: 'victory', state: 'VICTORY' } : prev);
-  }, []);
+    addFlash('rgba(255,255,255,0.6)', 800);
+  }, [addFlash]);
 
-  const onBossRaidDefeat = useCallback((data) => {
+  const onBossRaidDefeat = useCallback(() => {
     setRaidState(prev => prev ? { ...prev, outcome: 'defeat', state: 'DEFEAT' } : prev);
-  }, []);
+    addFlash('rgba(0,0,0,0.8)', 1000);
+  }, [addFlash]);
+
+  const onBossRaidMobAttack = useCallback((data) => {
+    // Server-driven enemy attack — use real target/damage from server
+    const targetId = data.targetPlayerId || data.targetId || data.playerId;
+    const amount = Math.round(data.damage || data.amount || 0);
+
+    setEnemyIsAttacking(true);
+    setTimeout(() => setEnemyIsAttacking(false), 500);
+
+    if (targetId) {
+      setTimeout(() => {
+        setDamagedHeroIds(prev => new Set([...prev, targetId]));
+        if (amount > 0) addHeroPopup(targetId, amount, false, false);
+        setTimeout(() => {
+          setDamagedHeroIds(prev => { const n = new Set(prev); n.delete(targetId); return n; });
+        }, 300);
+      }, 250);
+    }
+
+    setTimeout(shake, 200);
+  }, [addHeroPopup, shake]);
+
+  const onBossRaidCinematic = useCallback((data) => {
+    if (data.type === 'victory') onBossRaidVictory();
+    else onBossRaidDefeat();
+  }, [onBossRaidVictory, onBossRaidDefeat]);
+
+  // Progress pulse on % change
+  const prevProgress = useRef(0);
+  useEffect(() => {
+    const p = raidState?.progressPercent ?? 0;
+    if (p > prevProgress.current) {
+      setProgressPulse(true);
+      setTimeout(() => setProgressPulse(false), 600);
+    }
+    prevProgress.current = p;
+  }, [raidState?.progressPercent]);
 
   useSSE('tv', null, {
     onBossRaidState,
@@ -867,21 +1066,25 @@ export default function BossRaidTV() {
     onBossRaidHeroUpdate,
     onBossRaidEncounter,
     onBossRaidAreaChange,
+    onBossRaidBossPhase,
     onBossRaidVictory,
     onBossRaidDefeat,
+    onBossRaidCinematic,
+    onBossRaidMobAttack,
   });
 
-  // Derive display values
-  const area = raidState?.currentArea || 'TAVERN';
+  // ── Derive display values ───────────────────────────────────────────────────
+
+  // Engine sends lowercase area ids ('tavern', 'room_1') — normalize for lookup.
+  const area = (raidState?.currentArea || 'TAVERN').toString().toUpperCase();
   const theme = AREA_THEME[area] || DEFAULT_THEME;
-  const state = raidState?.state || 'TAVERN';
+  const state = (raidState?.state || 'TAVERN').toString().toUpperCase();
   const questName = raidState?.questName || raidState?.questId || 'BOSS RAID';
   const progressPercent = raidState?.progressPercent ?? 0;
-  const enemy = raidState?.currentEncounter || null;
+  const enemy = raidState?.encounter || raidState?.currentEncounter || null;
   const heroes = raidState?.heroes || [];
   const outcome = raidState?.outcome;
 
-  // End cinematic
   if (state === 'VICTORY' || state === 'DEFEAT') {
     return <EndCinematic outcome={outcome || state.toLowerCase()} questName={questName} />;
   }
@@ -897,60 +1100,287 @@ export default function BossRaidTV() {
       overflow: 'hidden',
       fontFamily: '"Courier New", monospace',
     }}>
-      {/* CSS keyframes */}
       <style>{`
-        @keyframes enemyBob {
-          0%, 100% { transform: translateY(0px); }
-          50%       { transform: translateY(-8px); }
-        }
+        /* ── Hero animations ── */
         @keyframes heroBob {
           0%, 100% { transform: translateY(0px); }
-          50%       { transform: translateY(-4px); }
+          50%       { transform: translateY(-5px); }
         }
-        @keyframes damageFloat {
+        @keyframes heroAttackLunge {
+          0%   { transform: translateX(0px)   translateY(0px); }
+          28%  { transform: translateX(130px) translateY(-14px); }
+          55%  { transform: translateX(110px) translateY(-10px); }
+          100% { transform: translateX(0px)   translateY(0px); }
+        }
+        @keyframes heroDamageRecoil {
+          0%   { transform: translateX(0px); }
+          25%  { transform: translateX(-18px); }
+          60%  { transform: translateX(6px); }
+          100% { transform: translateX(0px); }
+        }
+        @keyframes heroRevive {
+          0%   { transform: scale(0.8); opacity: 0; }
+          60%  { transform: scale(1.2); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes weaponFlash {
+          0%   { opacity: 0; transform: scale(0.5) rotate(-20deg); }
+          30%  { opacity: 1; transform: scale(1.3) rotate(10deg); }
+          100% { opacity: 0; transform: scale(0.8) rotate(30deg) translateX(20px); }
+        }
+
+        /* ── Enemy animations ── */
+        @keyframes enemyBob {
+          0%, 100% { transform: translateY(0px) rotate(0deg); }
+          25%       { transform: translateY(-10px) rotate(-2deg); }
+          75%       { transform: translateY(-6px) rotate(2deg); }
+        }
+        @keyframes enemyPanic {
+          0%,100% { transform: translateX(0px) rotate(0deg); }
+          25%     { transform: translateX(-6px) rotate(-5deg); }
+          75%     { transform: translateX(6px) rotate(5deg); }
+        }
+        @keyframes enemyHitShake {
+          0%, 100% { transform: translateX(0px); }
+          20%      { transform: translateX(-12px) rotate(-8deg); }
+          40%      { transform: translateX(12px) rotate(8deg); }
+          60%      { transform: translateX(-8px); }
+          80%      { transform: translateX(8px); }
+        }
+        @keyframes enemyLunge {
+          0%   { transform: translateX(0px) scaleX(1); }
+          25%  { transform: translateX(-80px) scaleX(1.2); }
+          55%  { transform: translateX(-70px) scaleX(1.1); }
+          100% { transform: translateX(0px) scaleX(1); }
+        }
+        @keyframes enemyDeath {
+          0%   { transform: scale(1); opacity: 1; filter: brightness(1); }
+          30%  { transform: scale(1.4); opacity: 1; filter: brightness(5) saturate(0); }
+          100% { transform: scale(0.1); opacity: 0; filter: brightness(0); }
+        }
+        @keyframes bossEntry {
+          0%   { transform: scale(0.2) rotate(-10deg); opacity: 0; filter: brightness(5); }
+          50%  { transform: scale(1.3) rotate(3deg); opacity: 1; filter: brightness(2); }
+          100% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(1); }
+        }
+        @keyframes slashEffect {
+          0%   { opacity: 1; transform: translate(-50%,-50%) scale(0.5) rotate(-20deg); }
+          50%  { opacity: 1; transform: translate(-50%,-50%) scale(1.3) rotate(10deg); }
+          100% { opacity: 0; transform: translate(-50%,-50%) scale(0.8) rotate(30deg); }
+        }
+
+        /* ── Damage popups ── */
+        @keyframes damagePopFloat {
           0%   { opacity: 1; transform: translateY(0px) scale(1); }
-          60%  { opacity: 1; transform: translateY(-40px) scale(1.1); }
-          100% { opacity: 0; transform: translateY(-70px) scale(0.9); }
+          20%  { opacity: 1; transform: translateY(-15px) scale(1.15); }
+          70%  { opacity: 1; transform: translateY(-50px) scale(1); }
+          100% { opacity: 0; transform: translateY(-75px) scale(0.85); }
         }
-        @keyframes narrationIn {
+
+        /* ── Particles ── */
+        @keyframes particleBurst {
+          0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+          80%  { opacity: 0.8; transform: translate(var(--dx), var(--dy)) scale(0.6); }
+          100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+        }
+        @keyframes ambientFloat {
+          0%   { transform: translateY(0px) translateX(0px); opacity: 0; }
+          10%  { opacity: 0.5; }
+          85%  { opacity: 0.4; }
+          100% { transform: translateY(-200px) translateX(20px); opacity: 0; }
+        }
+
+        /* ── Screen effects ── */
+        @keyframes screenShakeMedium {
+          0%,100% { transform: translate(0, 0) rotate(0deg); }
+          15%     { transform: translate(-6px, -4px) rotate(-0.5deg); }
+          30%     { transform: translate(6px, 2px) rotate(0.5deg); }
+          45%     { transform: translate(-4px, 4px) rotate(-0.3deg); }
+          60%     { transform: translate(4px, -2px) rotate(0.3deg); }
+          75%     { transform: translate(-2px, 2px); }
+        }
+        @keyframes flashFade {
+          0%   { opacity: 1; }
+          100% { opacity: 0; }
+        }
+        @keyframes progressPulse {
+          0%,100% { filter: none; }
+          50%     { filter: brightness(2) saturate(2); }
+        }
+
+        /* ── Overlays / banners ── */
+        @keyframes bossCardEnter {
+          0%   { opacity: 0; transform: scaleX(0.3); }
+          20%  { opacity: 1; transform: scaleX(1.05); }
+          35%  { transform: scaleX(1); }
+          75%  { opacity: 1; transform: scaleX(1); }
+          100% { opacity: 0; transform: scaleX(1) translateY(-30px); }
+        }
+        @keyframes phaseBannerAnim {
+          0%   { opacity: 0; transform: scale(2); }
+          20%  { opacity: 1; transform: scale(1); }
+          70%  { opacity: 1; transform: scale(1); }
+          100% { opacity: 0; transform: scale(0.8) translateY(-40px); }
+        }
+
+        /* ── Narration ── */
+        @keyframes narrationSlideIn {
           from { opacity: 0; transform: translateX(20px); }
           to   { opacity: 1; transform: translateX(0); }
         }
-        @keyframes screenFlash {
-          0%, 100% { opacity: 0; }
-          15%, 85% { opacity: 0.15; }
+
+        /* ── Area effects ── */
+        @keyframes candleFlicker {
+          0%, 100% { opacity: 0.7; transform: scale(1) rotate(0deg); }
+          25%      { opacity: 1; transform: scale(1.05) rotate(-2deg); }
+          75%      { opacity: 0.5; transform: scale(0.95) rotate(2deg); }
         }
+        @keyframes torchFlicker {
+          0%, 100% { opacity: 0.8; transform: scaleY(1); }
+          33%      { opacity: 1; transform: scaleY(1.1) scaleX(0.95); }
+          66%      { opacity: 0.6; transform: scaleY(0.9) scaleX(1.05); }
+        }
+        @keyframes scrollLeft {
+          from { transform: translateX(0); }
+          to   { transform: translateX(-50%); }
+        }
+        @keyframes bossRoomLightning {
+          0%, 90%, 100% { background: transparent; }
+          92%           { background: rgba(255,50,50,0.08); }
+          94%           { background: transparent; }
+          96%           { background: rgba(255,50,50,0.12); }
+          98%           { background: transparent; }
+        }
+        @keyframes advancingPulse {
+          0%, 100% { opacity: 0.4; }
+          50%      { opacity: 0.8; }
+        }
+        @keyframes groundScroll {
+          from { background-position: 0 0; }
+          to   { background-position: -200px 0; }
+        }
+
+        /* ── Pit fall mechanic ── */
+        @keyframes heroFallIntoHole {
+          0%   { transform: translateY(0)    scale(1)    rotate(0deg);   opacity: 1; }
+          30%  { transform: translateY(20px) scale(0.9)  rotate(-8deg);  opacity: 0.9; }
+          60%  { transform: translateY(60px) scale(0.6)  rotate(-20deg); opacity: 0.5; }
+          100% { transform: translateY(120px) scale(0.2) rotate(-35deg); opacity: 0; }
+        }
+        @keyframes screamFloat {
+          0%   { transform: translateX(-50%) translateY(0);    opacity: 1; }
+          100% { transform: translateX(-50%) translateY(-60px); opacity: 0; }
+        }
+
+        /* ── Speech bubbles ── */
+        @keyframes bubbleIn {
+          from { opacity: 0; transform: translateX(-50%) scale(0.65) translateY(10px); }
+          to   { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
+        }
+
+        /* ── Scene cards ── */
+        @keyframes sceneCardBg {
+          0%   { opacity: 0; }
+          7%   { opacity: 1; }
+          85%  { opacity: 1; }
+          100% { opacity: 0; }
+        }
+        @keyframes sceneCardContent {
+          0%   { opacity: 0; transform: scale(0.93) translateY(10px); }
+          12%  { opacity: 1; transform: scale(1) translateY(0); }
+          85%  { opacity: 1; transform: scale(1) translateY(0); }
+          100% { opacity: 0; transform: scale(0.95) translateY(-10px); }
+        }
+
+        /* ── Boss hover ── */
+        @keyframes bossHover {
+          0%, 100% { transform: translateY(0px) rotate(0deg); }
+          25%       { transform: translateY(-18px) rotate(-1deg); }
+          75%       { transform: translateY(-10px) rotate(1deg); }
+        }
+
+        /* ── End cinematic ── */
+        @keyframes endPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+        @keyframes cinematicFade { from { opacity: 0; } to { opacity: 1; } }
       `}</style>
 
-      {/* Top bar */}
       <TopBar
         questName={questName}
         areaName={theme.label}
         progressPercent={progressPercent}
         theme={theme}
+        progressPulse={progressPulse}
       />
 
       {/* Body: 3-column */}
-      <div style={{
-        flex: 1,
-        display: 'flex',
-        overflow: 'hidden',
-      }}>
-        <EnemyCard enemy={enemy} glowing={enemyGlowing} />
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+        <EnemyCard enemy={enemy} enemyIsHit={enemyIsHit} />
 
-        <Scene
+        <BossRaidScene
           heroes={heroes}
           enemy={enemy}
           theme={theme}
-          attackEffects={attackEffects}
+          area={area}
           sharedFrame={sharedFrame}
+          attackingHeroId={attackingHeroId}
+          damagedHeroIds={damagedHeroIds}
+          revivingHeroIds={revivingHeroIds}
+          enemyIsHit={enemyIsHit}
+          enemyIsAttacking={enemyIsAttacking}
+          enemyIsDying={enemyIsDying}
+          isBossEntry={isBossEntry}
+          heroPopups={heroPopups}
+          enemyPopups={enemyPopups}
+          onHeroPopupDone={removeHeroPopup}
+          onEnemyPopupDone={removeEnemyPopup}
+          heroBubbles={heroBubblesMap}
+          enemyBubble={currentEnemyBubble}
+          onHeroBubbleDone={(pid, id) => dismissBubble(id)}
+          onEnemyBubbleDone={(id) => dismissBubble(id)}
+          deathBursts={deathBursts}
+          onBurstDone={(id) => setDeathBursts(prev => prev.filter(b => b.id !== id))}
+          shakeKey={shakeKey}
+          isCombat={!!enemy}
         />
 
         <PartyStatusPanel heroes={heroes} />
-      </div>
 
-      {/* Narration ticker */}
-      <NarrationTicker lines={narrationLines} />
+        {/* Flash overlays */}
+        {flashOverlays.map(f => (
+          <FlashOverlay
+            key={f.id}
+            color={f.color}
+            duration={f.duration}
+            onDone={() => setFlashOverlays(prev => prev.filter(o => o.id !== f.id))}
+          />
+        ))}
+
+        {/* Boss name card */}
+        {bossNameCard && (
+          <BossNameCard
+            name={bossNameCard.name}
+            emoji={bossNameCard.emoji}
+            onDone={() => setBossNameCard(null)}
+          />
+        )}
+
+        {/* Phase banner */}
+        {phaseBanner && (
+          <PhaseBanner
+            phase={phaseBanner}
+            onDone={() => setPhaseBanner(null)}
+          />
+        )}
+
+        {/* Scene card — JRPG story beat overlay */}
+        {sceneCard && (
+          <SceneCard
+            key={sceneCard.id}
+            text={sceneCard.text}
+            onDone={() => setSceneCard(null)}
+          />
+        )}
+      </div>
     </div>
   );
 }

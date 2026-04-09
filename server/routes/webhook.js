@@ -58,6 +58,11 @@ router.post('/webhook/test', (req, res) => {
       revenueCenter: 'Test',
     };
 
+    // Route to Boss Raid if active (same as real webhook)
+    if (bossRaidIsActive()) {
+      bossRaidProcessOrder(orderData);
+    }
+
     const result = processOrder(orderData);
     res.json({ ok: true, result: result ? { player: result.player.display_name, announcer: result.announcer } : null });
   } catch (err) {
