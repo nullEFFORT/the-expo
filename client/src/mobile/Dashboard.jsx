@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import useSSE from '../hooks/useSSE.js';
 import usePlayer from '../hooks/usePlayer.jsx';
 import { api } from '../utils/api.js';
+import BattleRoyalePhone from './BattleRoyalePhone.jsx';
 
 export default function Dashboard({ onTrashTalkTab }) {
   const { player } = usePlayer();
@@ -9,6 +10,7 @@ export default function Dashboard({ onTrashTalkTab }) {
   const [myEntry, setMyEntry] = useState(null);
   const [race, setRace] = useState(null);
   const [lastEvent, setLastEvent] = useState(null);
+  const [battleRoyaleState, setBattleRoyaleState] = useState(null);
 
   useEffect(() => {
     api.getCurrentRace().then(data => {
@@ -61,6 +63,10 @@ export default function Dashboard({ onTrashTalkTab }) {
     setMyEntry(null);
   }, []);
 
+  const onBattleRoyaleState = useCallback((data) => {
+    setBattleRoyaleState(data.active ? data : null);
+  }, []);
+
   useSSE('mobile', player?.id, {
     onRaceUpdate,
     onPowerUp,
@@ -68,7 +74,13 @@ export default function Dashboard({ onTrashTalkTab }) {
     onTrashTalkReceived,
     onRaceFinished,
     onRaceStarted,
+    onBattleRoyaleState,
   });
+
+  // Battle Royale takes over the phone UI
+  if (battleRoyaleState?.active) {
+    return <BattleRoyalePhone runState={battleRoyaleState} />;
+  }
 
   if (!player) {
     return (

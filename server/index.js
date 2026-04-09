@@ -19,6 +19,8 @@ import coinsRouter from './routes/coins.js';
 import gamesRouter from './routes/games.js';
 import bossRaidRouter from './games/boss-raid/routes.js';
 import { startRun as bossRaidStart, isActive as bossRaidIsActive } from './games/boss-raid/engine.js';
+import battleRoyaleRouter from './games/battle-royale/routes.js';
+import { isActive as brIsActive, getRunState as brGetRunState } from './games/battle-royale/engine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +54,7 @@ app.use('/api', adminRouter);
 app.use('/api', coinsRouter);
 app.use('/api', gamesRouter);
 app.use('/api', bossRaidRouter);
+app.use('/api', battleRoyaleRouter);
 
 // Debug endpoint: TV client sends crash reports here so we can see them in
 // docker logs without needing a browser devtools connection.
