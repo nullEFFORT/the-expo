@@ -10,12 +10,28 @@ const TABS = [
 ];
 
 export default function MobileApp() {
-  const { player } = usePlayer();
+  const { player, isLoggedIn } = usePlayer();
   const [tab, setTab] = useState('race');
   const [showTrashTalk, setShowTrashTalk] = useState(false);
 
   if (showTrashTalk && player) {
     return <TrashTalk onBack={() => setShowTrashTalk(false)} />;
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <div className="mobile-app" style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        minHeight: '100dvh', padding: '40px 20px', textAlign: 'center',
+      }}>
+        <div className="pixel-text" style={{ color: '#e94560', fontSize: '28px', marginBottom: '12px' }}>
+          THE EXPO
+        </div>
+        <div style={{ color: '#555', fontSize: '14px', fontFamily: '"Courier New", monospace', lineHeight: '1.6' }}>
+          Scan the race QR code<br />to get started.
+        </div>
+      </div>
+    );
   }
 
   return (

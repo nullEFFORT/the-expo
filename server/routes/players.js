@@ -3,7 +3,12 @@ import {
   createPlayer, getPlayer, getAllPlayers, getActiveRace,
   joinRace, getRaceEntry, getPlayerByToastGuid,
   updatePlayerBOHPartner, updatePlayerCharacter,
+  getAvailableEmployees, getToastEmployee,
+  createPlayerAccount, getPlayerByAlias,
+  createSession, deleteSession, getSession,
 } from '../db.js';
+import { requireSession } from '../middleware/auth.js';
+import { generatePinHash, verifyPin } from '../auth-utils.js';
 import { broadcast } from '../sse.js';
 import logger from '../logger.js';
 
@@ -26,6 +31,132 @@ const COLOR_SCHEMES = [
   '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff',
   '#ff6600', '#9900ff', '#ff3366', '#33cc33', '#3366ff', '#ffcc00',
 ];
+
+// Simple in-memory rate limiter: 5 attempts per IP per 5 minutes
+const loginAttempts = new Map();
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  const maxAttempts = 5;
+  const record = loginAttempts.get(ip);
+  if (!record || now > record.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (record.count >= maxAttempts) return false;
+  record.count++;
+  return true;
+}
+
+function resetRateLimit(ip) {
+  loginAttempts.delete(ip);
+}
+
+// ── Account Creation ──────────────────────────────────────────────────
+
+// GET /api/players/employees/available — list unclaimed Toast employees
+router.get('/players/employees/available', (req, res) => {
+  const employees = getAvailableEmployees();
+  res.json(employees.map(e => ({
+    guid: e.guid,
+    firstName: e.first_name,
+    lastName: e.last_name,
+    fullName: `${e.first_name} ${e.last_name}`,
+    isBoh: !!e.is_boh,
+  })));
+});
+
+// POST /api/players/create — create a full player account
+router.post('/players/create', (req, res) => {
+  const { toastEmployeeGuid, alias, pin, characterConfig } = req.body;
+
+  if (!toastEmployeeGuid || !alias || !pin) {
+    return res.status(400).json({ error: 'toastEmployeeGuid, alias, and pin are required' });
+  }
+
+  // Alias: 2-30 chars, alphanumeric + spaces
+  if (!/^[a-zA-Z0-9 ]{2,30}$/.test(alias)) {
+    return res.status(400).json({ error: 'Alias must be 2-30 alphanumeric characters' });
+  }
+
+  // PIN: 4 digits
+  if (!/^\d{4}$/.test(pin)) {
+    return res.status(400).json({ error: 'PIN must be exactly 4 digits' });
+  }
+
+  // Employee must exist
+  const employee = getToastEmployee(toastEmployeeGuid);
+  if (!employee || employee.deleted) {
+    return res.status(404).json({ error: 'Employee not found' });
+  }
+
+  // Alias must not exist (case-insensitive check done in db)
+  const aliasExists = getPlayerByAlias(alias);
+  if (aliasExists) {
+    return res.status(409).json({ error: 'Alias taken' });
+  }
+
+  try {
+    const pinHash = generatePinHash(pin);
+    const realName = `${employee.first_name} ${employee.last_name}`;
+    const player = createPlayerAccount({
+      toastEmployeeGuid,
+      realName,
+      alias,
+      pinHash,
+      characterConfig: characterConfig || null,
+    });
+
+    const sessionToken = createSession(player.id, 24);
+    logger.info(`[Players] Account created: ${alias} (id=${player.id})`);
+    res.status(201).json({ player, sessionToken });
+  } catch (err) {
+    if (err.message === 'Employee already claimed') {
+      return res.status(409).json({ error: 'Employee already claimed' });
+    }
+    logger.error(`[Players] Create account error: ${err.message}`);
+    res.status(500).json({ error: 'Failed to create account' });
+  }
+});
+
+// POST /api/players/login — authenticate with alias + PIN
+router.post('/players/login', (req, res) => {
+  const ip = req.ip;
+  if (!checkRateLimit(ip)) {
+    return res.status(429).json({ error: 'Too many login attempts. Wait 5 minutes.' });
+  }
+
+  const { alias, pin } = req.body;
+  if (!alias || !pin) {
+    return res.status(400).json({ error: 'alias and pin are required' });
+  }
+
+  const player = getPlayerByAlias(alias);
+  if (!player || !player.pin_hash || !verifyPin(pin, player.pin_hash)) {
+    return res.status(401).json({ error: 'Invalid alias or PIN' });
+  }
+
+  resetRateLimit(ip);
+  const sessionToken = createSession(player.id, 24);
+  logger.info(`[Players] Login: ${alias} (id=${player.id})`);
+  res.json({ player, sessionToken });
+});
+
+// GET /api/players/me — get current player from session
+router.get('/players/me', requireSession, (req, res) => {
+  const player = getPlayer(req.playerId);
+  if (!player) return res.status(404).json({ error: 'Player not found' });
+  res.json({ player });
+});
+
+// POST /api/players/logout — delete session
+router.post('/players/logout', requireSession, (req, res) => {
+  deleteSession(req.sessionToken);
+  res.json({ ok: true });
+});
+
+// ── Race Join ─────────────────────────────────────────────────────────
 
 // Join a race via token
 router.post('/players/join', (req, res) => {
@@ -51,18 +182,29 @@ router.post('/players/join', (req, res) => {
   // Validate BOH role if provided
   const bohRole = bohPartnerRole && BOH_ROLES.includes(bohPartnerRole) ? bohPartnerRole : null;
 
-  // Create or update player
-  // Use a generated GUID if no toast GUID provided
-  const guid = toastEmployeeGuid || `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // If session token provided, use existing player; otherwise create/update
+  const incomingToken = req.headers['x-session-token'] || req.query.token;
+  let player;
 
-  const player = createPlayer({
-    toastEmployeeGuid: guid,
-    displayName: displayName.slice(0, 30),
-    vehicleType: vehicle,
-    colorScheme: color,
-  });
+  if (incomingToken) {
+    const session = getSession(incomingToken);
+    if (session) {
+      player = getPlayer(session.playerId);
+    }
+  }
 
-  // Store optional BOH and character data
+  if (!player) {
+    // Legacy flow: create or upsert by GUID
+    const guid = toastEmployeeGuid || `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    player = createPlayer({
+      toastEmployeeGuid: guid,
+      displayName: displayName.slice(0, 30),
+      vehicleType: vehicle,
+      colorScheme: color,
+    });
+  }
+
+  // Update race-specific fields
   if (bohPartnerName || bohRole) {
     updatePlayerBOHPartner(player.id, bohPartnerName || null, bohRole);
   }

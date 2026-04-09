@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import logger from './logger.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
@@ -113,6 +114,32 @@ export function initDb() {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS toast_employees (
+      guid TEXT PRIMARY KEY,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL,
+      email TEXT,
+      deleted INTEGER NOT NULL DEFAULT 0,
+      job_titles TEXT,
+      is_boh INTEGER NOT NULL DEFAULT 0,
+      last_synced TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS player_sessions (
+      token TEXT PRIMARY KEY,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      created_at TEXT DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS game_votes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      game_id TEXT NOT NULL,
+      voted_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(player_id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_orders_race ON orders(race_id);
     CREATE INDEX IF NOT EXISTS idx_orders_player ON orders(player_id);
     CREATE INDEX IF NOT EXISTS idx_race_entries_race ON race_entries(race_id);
@@ -126,10 +153,19 @@ export function initDb() {
     'ALTER TABLE players ADD COLUMN boh_partner_role TEXT',
     'ALTER TABLE players ADD COLUMN coins INTEGER DEFAULT 0',
     'ALTER TABLE players ADD COLUMN character_config TEXT',
+    'ALTER TABLE players ADD COLUMN real_name TEXT',
+    'ALTER TABLE players ADD COLUMN alias TEXT',
+    'ALTER TABLE players ADD COLUMN pin_hash TEXT',
+    'ALTER TABLE players ADD COLUMN profile_complete INTEGER NOT NULL DEFAULT 0',
   ];
   for (const sql of playerMigrations) {
     try { db.exec(sql); } catch { /* column already exists */ }
   }
+
+  // Unique index on alias (partial — only where alias IS NOT NULL)
+  try {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_players_alias ON players(alias) WHERE alias IS NOT NULL`);
+  } catch { /* already exists */ }
 
   logger.info(`Database initialized at ${DB_PATH}`);
 }
@@ -504,6 +540,143 @@ export function getRaceResults(raceId) {
     WHERE rr.race_id = ?
     ORDER BY rr.final_position
   `).all(raceId);
+}
+
+// ── Toast Employees ──────────────────────────────────────────────────
+
+export function upsertToastEmployee({ guid, firstName, lastName, email, deleted, jobTitles, isBoh }) {
+  prepare('upsertEmployee', `
+    INSERT INTO toast_employees (guid, first_name, last_name, email, deleted, job_titles, is_boh, last_synced)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(guid) DO UPDATE SET
+      first_name = excluded.first_name,
+      last_name = excluded.last_name,
+      email = excluded.email,
+      deleted = excluded.deleted,
+      job_titles = excluded.job_titles,
+      is_boh = excluded.is_boh,
+      last_synced = datetime('now')
+  `).run(guid, firstName, lastName, email || null, deleted ? 1 : 0, jobTitles || null, isBoh ? 1 : 0);
+}
+
+export function getToastEmployee(guid) {
+  return prepare('getEmployee', 'SELECT * FROM toast_employees WHERE guid = ?').get(guid);
+}
+
+export function getAvailableEmployees() {
+  return prepare('availableEmployees', `
+    SELECT te.*
+    FROM toast_employees te
+    WHERE te.deleted = 0
+      AND te.guid NOT IN (
+        SELECT toast_employee_guid FROM players WHERE toast_employee_guid IS NOT NULL AND profile_complete = 1
+      )
+    ORDER BY te.last_name, te.first_name
+  `).all();
+}
+
+export function getAllEmployeesWithClaimStatus() {
+  return prepare('allEmployeesStatus', `
+    SELECT te.*,
+      CASE WHEN p.id IS NOT NULL THEN 1 ELSE 0 END as claimed,
+      p.display_name as claimed_by
+    FROM toast_employees te
+    LEFT JOIN players p ON p.toast_employee_guid = te.guid AND p.profile_complete = 1
+    ORDER BY te.last_name, te.first_name
+  `).all();
+}
+
+// ── Player Accounts ──────────────────────────────────────────────────
+
+export function createPlayerAccount({ toastEmployeeGuid, realName, alias, pinHash, characterConfig }) {
+  // Check employee not already claimed
+  const existing = prepare('checkClaim', `
+    SELECT id FROM players WHERE toast_employee_guid = ? AND profile_complete = 1
+  `).get(toastEmployeeGuid);
+  if (existing) throw new Error('Employee already claimed');
+
+  const tx = db.transaction(() => {
+    const result = prepare('createAccount', `
+      INSERT INTO players (toast_employee_guid, display_name, real_name, alias, pin_hash, character_config, profile_complete)
+      VALUES (?, ?, ?, ?, ?, ?, 1)
+    `).run(
+      toastEmployeeGuid,
+      alias,
+      realName,
+      alias,
+      pinHash,
+      characterConfig ? JSON.stringify(characterConfig) : null,
+    );
+    return result.lastInsertRowid;
+  });
+  const id = tx();
+  return getPlayer(id);
+}
+
+export function getPlayerByAlias(alias) {
+  return prepare('getByAlias', `
+    SELECT * FROM players WHERE lower(alias) = lower(?) AND profile_complete = 1
+  `).get(alias);
+}
+
+export function updatePlayerPin(playerId, pinHash) {
+  prepare('updatePin', 'UPDATE players SET pin_hash = ? WHERE id = ?').run(pinHash, playerId);
+}
+
+// ── Sessions ─────────────────────────────────────────────────────────
+
+export function createSession(playerId, expiresInHours = 24) {
+  const token = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + expiresInHours * 60 * 60 * 1000).toISOString();
+  prepare('createSession', `
+    INSERT INTO player_sessions (token, player_id, expires_at) VALUES (?, ?, ?)
+  `).run(token, playerId, expiresAt);
+  return token;
+}
+
+export function getSession(token) {
+  const row = prepare('getSession', `
+    SELECT player_id as playerId, expires_at as expiresAt
+    FROM player_sessions WHERE token = ?
+  `).get(token);
+  if (!row) return null;
+  if (new Date(row.expiresAt) < new Date()) {
+    deleteSession(token);
+    return null;
+  }
+  return row;
+}
+
+export function deleteSession(token) {
+  prepare('deleteSession', 'DELETE FROM player_sessions WHERE token = ?').run(token);
+}
+
+export function deleteExpiredSessions() {
+  prepare('deleteExpired', `DELETE FROM player_sessions WHERE expires_at < datetime('now')`).run();
+}
+
+// ── Game Votes ───────────────────────────────────────────────────────
+
+export function castVote(playerId, gameId) {
+  prepare('castVote', `
+    INSERT INTO game_votes (player_id, game_id) VALUES (?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET game_id = excluded.game_id, voted_at = datetime('now')
+  `).run(playerId, gameId);
+}
+
+export function getVoteCounts() {
+  return prepare('voteCounts', `
+    SELECT game_id as gameId, COUNT(*) as count FROM game_votes GROUP BY game_id
+  `).all();
+}
+
+export function getMyVote(playerId) {
+  const row = prepare('myVote', 'SELECT game_id FROM game_votes WHERE player_id = ?').get(playerId);
+  return row ? row.game_id : null;
+}
+
+export function clearAllVotes() {
+  prepare('clearVotes', 'DELETE FROM game_votes').run();
 }
 
 export function getDb() {

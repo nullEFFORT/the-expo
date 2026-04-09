@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import usePlayer from '../hooks/usePlayer.js';
 import { api } from '../utils/api.js';
+import CharacterBuilder, { DEFAULT_CHAR_CONFIG } from './CharacterBuilder.jsx';
+
+// ── Vehicle / color / role config ───────────────────────────────────────────
 
 const VEHICLES = [
   { id: 'shopping_cart', name: '🛒 Shopping Cart', desc: 'Jet-powered grocery run' },
@@ -26,75 +29,6 @@ const BOH_ROLES = [
   { id: 'prep_cook', emoji: '🥬', name: 'Prep Cook', ability: 'Appetizer Ace', desc: 'Appetizer sales give speed boost' },
   { id: 'expo', emoji: '📢', name: 'Expo', ability: 'Combo King', desc: 'Combo bonus at 3 items instead of 5' },
 ];
-
-// Sprite sheet: 256x384, 32x48 per cell, 8 cols × 8 rows (0-indexed)
-const SPRITE_URL = '/models/characters/char free/global.png';
-const CELL_W = 32;
-const CELL_H = 48;
-
-// Row indices (0-based)
-const CHAR_PARTS = {
-  skinTone: { row: 0, label: 'SKIN TONE', count: 8 },
-  hair:     { row: 2, label: 'HAIR STYLE', count: 8 },
-  shirt:    { row: 3, label: 'SHIRT', count: 8 },
-  eyes:     { row: 6, label: 'EYES', count: 8 },
-  pants:    { row: 8, label: 'PANTS', count: 8 },
-};
-
-function SpriteCell({ row, col, selected, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        width: '40px',
-        height: '56px',
-        padding: 0,
-        background: selected ? 'rgba(233,69,96,0.3)' : '#0d0d1a',
-        border: selected ? '2px solid #e94560' : '2px solid #333',
-        cursor: 'pointer',
-        overflow: 'hidden',
-        position: 'relative',
-        outline: 'none',
-        flexShrink: 0,
-      }}
-    >
-      <div style={{
-        width: `${CELL_W}px`,
-        height: `${CELL_H}px`,
-        backgroundImage: `url(${SPRITE_URL})`,
-        backgroundRepeat: 'no-repeat',
-        backgroundPosition: `-${col * CELL_W}px -${row * CELL_H}px`,
-        backgroundSize: 'auto',
-        transform: 'scale(1.2)',
-        transformOrigin: 'top left',
-        position: 'absolute',
-        top: '4px',
-        left: '4px',
-      }} />
-    </button>
-  );
-}
-
-function CharPartPicker({ partKey, row, label, count, selected, onChange }) {
-  return (
-    <div style={{ marginBottom: '16px' }}>
-      <div style={{ color: '#e94560', fontSize: '11px', letterSpacing: '2px', marginBottom: '6px' }}>
-        {label}
-      </div>
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-        {Array.from({ length: count }, (_, col) => (
-          <SpriteCell
-            key={col}
-            row={row}
-            col={col}
-            selected={selected === col}
-            onClick={() => onChange(col)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const inputStyle = {
   width: '100%',
@@ -132,13 +66,7 @@ export default function Register() {
   const [color, setColor] = useState(COLORS[Math.floor(Math.random() * COLORS.length)]);
 
   // Step 2: character config
-  const [charConfig, setCharConfig] = useState({
-    skinTone: 0,
-    hair: 0,
-    shirt: 0,
-    eyes: 0,
-    pants: 0,
-  });
+  const [charConfig, setCharConfig] = useState(DEFAULT_CHAR_CONFIG);
 
   // Step 3: BOH
   const [bohPartnerRole, setBohPartnerRole] = useState(null);
@@ -297,44 +225,9 @@ export default function Register() {
             Customize your driver's look.
           </div>
 
-          {Object.entries(CHAR_PARTS).map(([key, { row, label, count }]) => (
-            <CharPartPicker
-              key={key}
-              partKey={key}
-              row={row}
-              label={label}
-              count={count}
-              selected={charConfig[key]}
-              onChange={val => setCharConfig(prev => ({ ...prev, [key]: val }))}
-            />
-          ))}
+          <CharacterBuilder value={charConfig} onChange={setCharConfig} />
 
-          {/* Preview stack */}
-          <div style={{ marginBottom: '20px' }}>
-            <div style={{ color: '#e94560', fontSize: '11px', letterSpacing: '2px', marginBottom: '8px' }}>
-              PREVIEW
-            </div>
-            <div style={{ position: 'relative', width: '40px', height: '48px' }}>
-              {Object.entries(CHAR_PARTS).map(([key, { row }]) => (
-                <div
-                  key={key}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: `${CELL_W}px`,
-                    height: `${CELL_H}px`,
-                    backgroundImage: `url(${SPRITE_URL})`,
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: `-${charConfig[key] * CELL_W}px -${row * CELL_H}px`,
-                    backgroundSize: 'auto',
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
             <button
               className="btn btn-secondary"
               onClick={() => setStep(1)}

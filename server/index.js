@@ -16,6 +16,7 @@ import playersRouter from './routes/players.js';
 import trashtalkRouter from './routes/trashtalk.js';
 import adminRouter from './routes/admin.js';
 import coinsRouter from './routes/coins.js';
+import gamesRouter from './routes/games.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +48,7 @@ app.use('/api', playersRouter);
 app.use('/api', trashtalkRouter);
 app.use('/api', adminRouter);
 app.use('/api', coinsRouter);
+app.use('/api', gamesRouter);
 
 // Health check
 app.get('/health', (req, res) => {

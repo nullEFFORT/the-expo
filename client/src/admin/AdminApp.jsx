@@ -32,6 +32,12 @@ export default function AdminApp() {
   const [domain, setDomain] = useState('');
   const [newPin, setNewPin] = useState('');
 
+  // Employee roster
+  const [employees, setEmployees] = useState([]);
+  const [lastSync, setLastSync] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [employeeSearch, setEmployeeSearch] = useState('');
+
   // Prize management
   const [prizes, setPrizes] = useState([]);
   const [newPrize, setNewPrize] = useState({ name: '', description: '', costCoins: '', imageUrl: '', quantityAvailable: '-1' });
@@ -79,6 +85,32 @@ export default function AdminApp() {
     } catch {}
   }, [pin]);
 
+  const loadEmployees = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/admin/employees`, { headers });
+      if (res.ok) setEmployees(await res.json());
+    } catch {}
+  }, [pin]);
+
+  const syncFromToast = async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch(`${API}/admin/employees/sync`, { method: 'POST', headers });
+      if (res.ok) {
+        const data = await res.json();
+        setLastSync(new Date());
+        await loadEmployees();
+        flash(`Synced ${data.count ?? data.employees?.length ?? '?'} employees`);
+      } else {
+        const err = await res.json();
+        flashError(err.error || 'Sync failed');
+      }
+    } catch {
+      flashError('Sync request failed');
+    }
+    setSyncing(false);
+  };
+
   useEffect(() => { loadStatus(); const t = setInterval(loadStatus, 10000); return () => clearInterval(t); }, [loadStatus]);
 
   const handleLogin = async () => {
@@ -91,6 +123,7 @@ export default function AdminApp() {
       loadConfig();
       loadPrizes();
       loadRedemptions();
+      loadEmployees();
     } else {
       flashError('Wrong PIN');
     }
@@ -325,6 +358,76 @@ export default function AdminApp() {
         💾 SAVE ALL SETTINGS
       </button>
 
+      {/* Employee Roster */}
+      <Section title="EMPLOYEE ROSTER">
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+          <button onClick={syncFromToast} disabled={syncing} style={{ ...styles.btnPrimary, flex: 1, padding: '10px', fontSize: '13px' }}>
+            {syncing ? 'Syncing...' : '🔄 SYNC FROM TOAST'}
+          </button>
+        </div>
+        {lastSync && (
+          <div style={{ color: '#555', fontSize: '11px', fontFamily: '"Courier New", monospace', marginBottom: '10px' }}>
+            Last synced: {Math.round((Date.now() - lastSync.getTime()) / 60000) < 1
+              ? 'just now'
+              : `${Math.round((Date.now() - lastSync.getTime()) / 60000)} minute(s) ago`}
+          </div>
+        )}
+        <input
+          value={employeeSearch}
+          onChange={e => setEmployeeSearch(e.target.value)}
+          placeholder="Search employees..."
+          style={{ ...styles.input, marginBottom: '10px' }}
+        />
+        {employees.length === 0 ? (
+          <div style={{ color: '#555', fontSize: '12px', fontFamily: '"Courier New", monospace', textAlign: 'center', padding: '8px' }}>
+            No employees synced yet
+          </div>
+        ) : (() => {
+          const search = employeeSearch.toLowerCase();
+          const filtered = employees
+            .filter(e => {
+              const name = `${e.firstName} ${e.lastName}`.toLowerCase();
+              return !search || name.includes(search) || (e.playerAlias || '').toLowerCase().includes(search);
+            })
+            .sort((a, b) => {
+              if (a.claimed !== b.claimed) return a.claimed ? 1 : -1;
+              return `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`);
+            });
+
+          if (filtered.length === 0) {
+            return <div style={{ color: '#555', fontSize: '12px', fontFamily: '"Courier New", monospace', textAlign: 'center', padding: '8px' }}>No match</div>;
+          }
+
+          return filtered.map(emp => (
+            <div key={emp.id} style={styles.employeeCard}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ color: '#fff', fontWeight: 'bold', fontFamily: '"Courier New", monospace', fontSize: '13px' }}>
+                    {emp.firstName} {emp.lastName}
+                    {emp.isBoh && (
+                      <span style={styles.bohBadge}>🍳 BOH</span>
+                    )}
+                  </div>
+                  {emp.jobTitles && emp.jobTitles.length > 0 && (
+                    <div style={{ color: '#666', fontSize: '11px', fontFamily: '"Courier New", monospace', marginTop: '2px' }}>
+                      {emp.jobTitles.join(', ')}
+                    </div>
+                  )}
+                  {emp.claimed && (
+                    <div style={{ color: '#888', fontSize: '11px', fontFamily: '"Courier New", monospace', marginTop: '2px' }}>
+                      claimed by @{emp.playerAlias}
+                    </div>
+                  )}
+                </div>
+                <span style={emp.claimed ? styles.claimedBadge : styles.availableBadge}>
+                  {emp.claimed ? '✅' : '⚪'}
+                </span>
+              </div>
+            </div>
+          ));
+        })()}
+      </Section>
+
       {/* Prize Management */}
       <Section title="PRIZE MANAGEMENT">
         <label style={styles.label}>CREATE NEW PRIZE</label>
@@ -511,6 +614,21 @@ const styles = {
   prizeCard: {
     background: '#0d0d1a', border: '1px solid #222', padding: '12px',
     marginBottom: '8px',
+  },
+  employeeCard: {
+    background: '#0d0d1a', border: '1px solid #222', padding: '10px 12px',
+    marginBottom: '6px',
+  },
+  bohBadge: {
+    marginLeft: '8px', fontSize: '10px', background: '#2a1a00', color: '#f90',
+    border: '1px solid #f90', padding: '1px 5px', letterSpacing: '1px',
+    fontFamily: '"Courier New", monospace',
+  },
+  claimedBadge: {
+    fontSize: '16px', flexShrink: 0,
+  },
+  availableBadge: {
+    fontSize: '16px', flexShrink: 0, opacity: 0.4,
   },
   btnSmall: {
     padding: '6px 12px', background: '#1a1a2e', border: '2px solid #333',

@@ -48,6 +48,10 @@ export default function useSSE(clientType, playerId, handlers) {
       handlersRef.current.onAnnouncer?.(JSON.parse(e.data));
     });
 
+    es.addEventListener('vote_update', (e) => {
+      handlersRef.current.onVoteUpdate?.(JSON.parse(e.data));
+    });
+
     es.onerror = () => {
       es.close();
       // Reconnect after 3 seconds

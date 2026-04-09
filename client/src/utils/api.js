@@ -1,9 +1,13 @@
 const BASE = '/api';
 
 async function request(path, options = {}) {
+  const sessionToken = localStorage.getItem('snb_session');
+  const headers = { 'Content-Type': 'application/json', ...options.headers };
+  if (sessionToken) headers['X-Session-Token'] = sessionToken;
+
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
+    headers,
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -25,6 +29,18 @@ export const api = {
   getPlayer: (id) => request(`/players/${id}`),
   getAllPlayers: () => request('/players'),
   getPlayerOptions: () => request('/players/options'),
+
+  // Auth & accounts
+  getAvailableEmployees: () => request('/players/employees/available'),
+  createAccount: (data) => request('/players/create', { method: 'POST', body: JSON.stringify(data) }),
+  login: (alias, pin) => request('/players/login', { method: 'POST', body: JSON.stringify({ alias, pin }) }),
+  getMe: () => request('/players/me'),
+  logoutPlayer: () => request('/players/logout', { method: 'POST' }),
+
+  // Games & voting
+  getGames: () => request('/games'),
+  castVote: (gameId) => request('/games/vote', { method: 'POST', body: JSON.stringify({ gameId }) }),
+  getMyVote: () => request('/games/my-vote'),
 
   // Trash talk
   getTrashTalkMessages: () => request('/trashtalk/messages'),

@@ -7,7 +7,9 @@ import {
   getRaceHistory, getAllPlayers, addCoins,
   createPrize, getActivePrizes, getAllPrizes, updatePrize, deletePrize,
   getAllRedemptions, fulfillRedemption,
+  upsertToastEmployee, getAllEmployeesWithClaimStatus, clearAllVotes,
 } from '../db.js';
+import { toastFetch } from '../toast-auth.js';
 import { broadcast, getClientStats } from '../sse.js';
 import config from '../config.js';
 import logger from '../logger.js';
@@ -132,6 +134,8 @@ router.post('/admin/races/start', requirePin, (req, res) => {
     config: raceConfig,
   });
 
+  clearAllVotes();
+
   broadcast('race_started', {
     race: { ...race, config: raceConfig },
     joinToken,
@@ -235,6 +239,77 @@ router.post('/admin/redemptions/:id/fulfill', requirePin, (req, res) => {
 router.get('/admin/races/history', requirePin, (req, res) => {
   const races = getRaceHistory(50);
   res.json({ races });
+});
+
+// ── Employee Sync ─────────────────────────────────────────────────────
+
+const BOH_KEYWORDS = ['cook', 'dishwasher', 'sous', 'prep', 'saucier', 'expo'];
+
+function isBohTitle(title) {
+  if (!title) return false;
+  const lower = title.toLowerCase();
+  return BOH_KEYWORDS.some(k => lower.includes(k));
+}
+
+// POST /api/admin/employees/sync — pull employees from Toast API
+router.post('/admin/employees/sync', requirePin, async (req, res) => {
+  try {
+    const [employeesData, jobsData] = await Promise.all([
+      toastFetch('/labor/v1/employees'),
+      toastFetch('/labor/v1/jobs'),
+    ]);
+
+    if (!employeesData) {
+      return res.status(502).json({ error: 'Failed to fetch employees from Toast API' });
+    }
+
+    // Build job GUID → title map
+    const jobMap = {};
+    if (Array.isArray(jobsData)) {
+      for (const job of jobsData) {
+        if (job.guid) jobMap[job.guid] = job.title || job.name || '';
+      }
+    }
+
+    const employees = Array.isArray(employeesData) ? employeesData : [];
+    let count = 0;
+
+    for (const emp of employees) {
+      const guid = emp.guid;
+      if (!guid) continue;
+
+      // Resolve job titles from jobReferences
+      const jobRefs = emp.jobReferences || [];
+      const titles = jobRefs
+        .map(ref => jobMap[ref.guid] || '')
+        .filter(Boolean);
+      const jobTitles = titles.join(', ') || null;
+      const bohCheck = titles.some(isBohTitle) || isBohTitle(emp.jobTitle || '');
+
+      upsertToastEmployee({
+        guid,
+        firstName: emp.firstName || '',
+        lastName: emp.lastName || '',
+        email: emp.email || null,
+        deleted: !!emp.deleted,
+        jobTitles,
+        isBoh: bohCheck,
+      });
+      count++;
+    }
+
+    logger.info(`[Admin] Employee sync: ${count} employees synced`);
+    res.json({ count, lastSynced: new Date().toISOString() });
+  } catch (err) {
+    logger.error(`[Admin] Employee sync error: ${err.message}`);
+    res.status(500).json({ error: 'Sync failed' });
+  }
+});
+
+// GET /api/admin/employees — list all employees with claim status
+router.get('/admin/employees', requirePin, (req, res) => {
+  const employees = getAllEmployeesWithClaimStatus();
+  res.json({ employees });
 });
 
 export default router;
