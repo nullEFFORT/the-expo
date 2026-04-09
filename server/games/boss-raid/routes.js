@@ -4,7 +4,7 @@
 import { Router } from 'express';
 import {
   startRun, endRun, getRunState, isActive,
-  addHero, getRunHistory,
+  addHero, getRunHistory, getRunHeroes,
 } from './engine.js';
 import { listQuests } from './quests.js';
 import { seedHistory } from './pace.js';
@@ -49,6 +49,12 @@ router.get('/boss-raid/quests', (req, res) => {
 router.get('/boss-raid/history', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || 20, 100);
   res.json({ runs: getRunHistory(limit) });
+});
+
+// Heroes for a specific run (for history detail)
+router.get('/boss-raid/run/:id/heroes', (req, res) => {
+  const heroes = getRunHeroes(parseInt(req.params.id, 10));
+  res.json({ heroes });
 });
 
 // ── Admin endpoints (PIN-protected) ──────────────────────────────────────

@@ -446,10 +446,16 @@ function advanceToArea(areaIndex) {
   const msg = narrator.onAreaChange({ id: oldAreaId }, area);
   narrate('area_change', msg);
 
+  const totalAreas = quest.areas.length;
+  const progressPercent = totalAreas > 1
+    ? Math.round((areaIndex / (totalAreas - 1)) * 100)
+    : 0;
+
   broadcast('boss_raid_area_change', {
     areaId: area.id,
     areaName: area.name,
     flavor: area.flavor || area.cinematic || '',
+    progressPercent,
   });
 
   if (area.cinematic) {
@@ -960,6 +966,9 @@ export function getRunState() {
     currentArea: currentRun.currentArea,
     currentAreaIndex: currentRun.currentAreaIndex,
     areaName: currentRun.quest.areas[currentRun.currentAreaIndex]?.name,
+    progressPercent: currentRun.quest.areas.length > 1
+      ? Math.round((currentRun.currentAreaIndex / (currentRun.quest.areas.length - 1)) * 100)
+      : 0,
     encounter: currentRun.currentEncounter ? {
       id: currentRun.currentEncounter.id,
       name: currentRun.currentEncounter.name,

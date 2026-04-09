@@ -816,10 +816,10 @@ export default function BossRaidTV() {
     // Route by eventType
     switch (eventType) {
       // ── Scene cards: area changes, story beats, boss intros ──
-      case 'encounterStart':
-      case 'areaChange':
+      case 'encounter_start':
+      case 'area_change':
+      case 'boss_intro':
       case 'intro':
-      case 'bossIntro':
       case 'areaIntro': {
         const id = nextPopupId();
         setSceneCard({ id, text });
@@ -875,9 +875,16 @@ export default function BossRaidTV() {
   }, [enqueueBubble]);
 
   const onBossRaidDamage = useCallback((data) => {
-    const amount = Math.round(data.amount || data.damage || 0);
     const isCrit = data.isCrit || data.crit || false;
     const isHeal = data.heal || data.isHeal || false;
+
+    // comp-heal variant omits amount/playerId — only update HP bar, skip animations
+    if (data.amount == null && data.damage == null) {
+      // enemy HP updated via state broadcast; nothing to animate
+      return;
+    }
+
+    const amount = Math.round(data.amount || data.damage || 0);
 
     // Track last attacker for bubble targeting
     if (data.playerId) lastAttackingHeroRef.current = data.playerId;
@@ -955,31 +962,33 @@ export default function BossRaidTV() {
   }, [addHeroPopup, addFlash]);
 
   const onBossRaidEncounter = useCallback((data) => {
-    // Death burst on previous encounter position before new one arrives
-    const burstId = ++nextEffectId.current;
-    setDeathBursts(prev => [...prev, { id: burstId, x: '60%', y: '20%' }]);
+    const mob = data.mob || data; // server sends { mob: {...}, area: string }
 
-    setRaidState(prev => prev ? { ...prev, currentEncounter: data } : prev);
+    // Death burst only if a previous encounter was alive (not the very first spawn)
+    if (prevEncounterId.current !== null) {
+      const burstId = ++nextEffectId.current;
+      setDeathBursts(prev => [...prev, { id: burstId, x: '60%', y: '20%' }]);
+    }
+    prevEncounterId.current = mob.id ?? null;
+
+    setRaidState(prev => prev ? { ...prev, currentEncounter: mob } : prev);
 
     // Boss entry drama
-    if (data.isBoss) {
-      const emoji = data.emoji || MOB_EMOJI[data.type] || '🐲';
-      setBossNameCard({ name: data.name || 'THE BOSS', emoji });
+    if (mob.isBoss) {
+      const emoji = mob.emoji || MOB_EMOJI[mob.type] || '🐲';
+      setBossNameCard({ name: mob.name || 'THE BOSS', emoji });
       addFlash('rgba(255,0,0,0.3)', 400);
       shake();
       setTimeout(shake, 150);
-    } else if (data.isMiniboss) {
+    } else if (mob.isMiniboss) {
       addFlash('rgba(200,0,0,0.2)', 300);
       shake();
-      // Miniboss gets a scene card too
-      if (data.name) {
-        setSceneCard({ id: nextPopupId(), text: `⚡ ${data.name} blocks the path!` });
+      if (mob.name) {
+        setSceneCard({ id: nextPopupId(), text: `⚡ ${mob.name} blocks the path!` });
       }
-    } else if (data.name || data.type) {
-      // Regular encounter: enemy speech bubble taunt if available, else nothing
-      const enemyName = data.name || data.type;
-      if (data.entryTaunt) {
-        enqueueBubble({ id: nextPopupId(), text: data.entryTaunt, targetType: 'enemy', targetId: null });
+    } else if (mob.name || mob.type) {
+      if (mob.entryTaunt) {
+        enqueueBubble({ id: nextPopupId(), text: mob.entryTaunt, targetType: 'enemy', targetId: null });
       }
     }
 
@@ -990,12 +999,12 @@ export default function BossRaidTV() {
 
   const onBossRaidAreaChange = useCallback((data) => {
     setRaidState(prev => prev
-      ? { ...prev, currentArea: data.area || data.to, progressPercent: data.progressPercent }
+      ? { ...prev, currentArea: data.areaId, areaName: data.areaName, progressPercent: data.progressPercent }
       : prev
     );
 
-    if (data.area || data.to) {
-      const areaKey = (data.area || data.to).toString().toUpperCase();
+    if (data.areaId) {
+      const areaKey = data.areaId.toString().toUpperCase();
       const theme = AREA_THEME[areaKey] || DEFAULT_THEME;
       const areaLabel = data.areaName || theme.label;
       setSceneCard({ id: nextPopupId(), text: `The party enters ${areaLabel}...` });
@@ -1013,11 +1022,13 @@ export default function BossRaidTV() {
   }, [addFlash, shake]);
 
   const onBossRaidVictory = useCallback(() => {
+    prevEncounterId.current = null;
     setRaidState(prev => prev ? { ...prev, outcome: 'victory', state: 'VICTORY' } : prev);
     addFlash('rgba(255,255,255,0.6)', 800);
   }, [addFlash]);
 
   const onBossRaidDefeat = useCallback(() => {
+    prevEncounterId.current = null;
     setRaidState(prev => prev ? { ...prev, outcome: 'defeat', state: 'DEFEAT' } : prev);
     addFlash('rgba(0,0,0,0.8)', 1000);
   }, [addFlash]);
