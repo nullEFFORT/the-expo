@@ -3,6 +3,30 @@ import usePlayer from '../hooks/usePlayer.js';
 import Dashboard from './Dashboard.jsx';
 import TrashTalk from './TrashTalk.jsx';
 import CoinShop from './CoinShop.jsx';
+import AuthGate from './AuthGate.jsx';
+import GameVoting from './GameVoting.jsx';
+import { useEffect, useState as useReactState } from 'react';
+import { api } from '../utils/api.js';
+
+function RaceOrLobbyView({ onTrashTalkTab }) {
+  const [hasActiveRace, setHasActiveRace] = useReactState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const check = () => {
+      api.getCurrentRace().then(data => {
+        if (mounted) setHasActiveRace(!!data.race);
+      }).catch(() => {});
+    };
+    check();
+    const t = setInterval(check, 5000);
+    return () => { mounted = false; clearInterval(t); };
+  }, []);
+
+  if (hasActiveRace === null) return null;
+  if (hasActiveRace) return <Dashboard onTrashTalkTab={onTrashTalkTab} />;
+  return <GameVoting />;
+}
 
 const TABS = [
   { id: 'race', label: '🏁 RACE' },
@@ -18,20 +42,9 @@ export default function MobileApp() {
     return <TrashTalk onBack={() => setShowTrashTalk(false)} />;
   }
 
+  // Not logged in → show login/create flow (lobby entry point)
   if (!isLoggedIn) {
-    return (
-      <div className="mobile-app" style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        minHeight: '100dvh', padding: '40px 20px', textAlign: 'center',
-      }}>
-        <div className="pixel-text" style={{ color: '#e94560', fontSize: '28px', marginBottom: '12px' }}>
-          THE EXPO
-        </div>
-        <div style={{ color: '#555', fontSize: '14px', fontFamily: '"Courier New", monospace', lineHeight: '1.6' }}>
-          Scan the race QR code<br />to get started.
-        </div>
-      </div>
-    );
+    return <AuthGate />;
   }
 
   return (
@@ -98,7 +111,7 @@ export default function MobileApp() {
       {/* Tab content */}
       <div style={{ flex: 1, overflowY: 'auto' }}>
         {tab === 'race' && (
-          <Dashboard onTrashTalkTab={() => setShowTrashTalk(true)} />
+          <RaceOrLobbyView onTrashTalkTab={() => setShowTrashTalk(true)} />
         )}
         {tab === 'shop' && (
           <CoinShop />

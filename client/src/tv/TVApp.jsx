@@ -3,6 +3,7 @@ import useSSE from '../hooks/useSSE.js';
 import { api } from '../utils/api.js';
 import SplitScreenGame from '../games/shake-n-bake/SplitScreenGame.jsx';
 import AnnouncerBar from '../games/shake-n-bake/AnnouncerBar.jsx';
+import TVLobby from './TVLobby.jsx';
 
 const WINNER_DISPLAY_TIME = 15000;
 
@@ -143,26 +144,9 @@ export default function TVApp() {
     );
   }
 
-  // ── Idle Screen ───────────────────────────────────────────────────
+  // ── Idle / Lobby Screen ───────────────────────────────────────────
   if (!race) {
-    return (
-      <div className="scanlines" style={{
-        width: '100%', height: '100%',
-        display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center',
-        background: '#0d0d1a',
-      }}>
-        <div className="pixel-text glow" style={{ color: '#e94560', fontSize: '52px', marginBottom: '20px' }}>
-          THE EXPO
-        </div>
-        <div style={{ color: '#888', fontSize: '20px', fontFamily: '"Courier New", monospace' }}>
-          Ready to compete.
-        </div>
-        <div style={{ color: '#555', fontSize: '14px', marginTop: '30px', fontFamily: '"Courier New", monospace' }}>
-          Waiting for race to start...
-        </div>
-      </div>
-    );
+    return <TVLobby />;
   }
 
   // ── Active Race — Split Screen ────────────────────────────────────

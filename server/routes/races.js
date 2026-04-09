@@ -133,6 +133,25 @@ router.get('/races/qr', async (req, res) => {
   }
 });
 
+// Lobby QR — points to base URL for standby/voting (no race required)
+router.get('/lobby/qr', async (req, res) => {
+  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  const host = req.headers.host || `${config.domain}:${config.port}`;
+  const url = `${protocol}://${host}/`;
+
+  try {
+    const qrDataUrl = await QRCode.toDataURL(url, {
+      width: 400,
+      margin: 2,
+      color: { dark: '#e94560', light: '#1a1a2e' },
+    });
+    res.json({ url, qrDataUrl });
+  } catch (err) {
+    logger.error('Lobby QR generation error:', err.message);
+    res.status(500).json({ error: 'QR generation failed' });
+  }
+});
+
 // Race history
 router.get('/races/history', (req, res) => {
   const limit = parseInt(req.query.limit || '20', 10);

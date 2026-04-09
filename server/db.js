@@ -679,6 +679,16 @@ export function clearAllVotes() {
   prepare('clearVotes', 'DELETE FROM game_votes').run();
 }
 
+// Players in the current voting lobby (those who have cast a vote)
+export function getLobbyPlayers() {
+  return prepare('lobbyPlayers', `
+    SELECT p.id, p.alias, p.real_name, p.character_config, p.color_scheme, gv.game_id, gv.voted_at
+    FROM game_votes gv
+    JOIN players p ON p.id = gv.player_id
+    ORDER BY gv.voted_at DESC
+  `).all();
+}
+
 export function getDb() {
   return db;
 }

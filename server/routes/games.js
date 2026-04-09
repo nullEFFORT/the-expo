@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { castVote, getVoteCounts, getMyVote } from '../db.js';
+import { castVote, getVoteCounts, getMyVote, getLobbyPlayers } from '../db.js';
 import { requireSession } from '../middleware/auth.js';
 import { broadcast } from '../sse.js';
 import logger from '../logger.js';
@@ -46,6 +46,19 @@ router.post('/games/vote', requireSession, (req, res) => {
 router.get('/games/my-vote', requireSession, (req, res) => {
   const gameId = getMyVote(req.playerId);
   res.json({ gameId });
+});
+
+// GET /api/lobby/players — players in the current voting lobby (for TV display)
+router.get('/lobby/players', (req, res) => {
+  const players = getLobbyPlayers().map(p => ({
+    id: p.id,
+    alias: p.alias,
+    realName: p.real_name,
+    colorScheme: p.color_scheme,
+    characterConfig: p.character_config ? JSON.parse(p.character_config) : null,
+    votedFor: p.game_id,
+  }));
+  res.json({ players, games: withVoteCounts(GAME_MODES) });
 });
 
 export default router;

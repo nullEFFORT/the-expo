@@ -41,6 +41,8 @@ export const api = {
   getGames: () => request('/games'),
   castVote: (gameId) => request('/games/vote', { method: 'POST', body: JSON.stringify({ gameId }) }),
   getMyVote: () => request('/games/my-vote'),
+  getLobbyPlayers: () => request('/lobby/players'),
+  getLobbyQR: () => request('/lobby/qr'),
 
   // Trash talk
   getTrashTalkMessages: () => request('/trashtalk/messages'),
