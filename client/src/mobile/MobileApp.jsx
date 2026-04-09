@@ -2,25 +2,33 @@ import { useState } from 'react';
 import usePlayer from '../hooks/usePlayer.js';
 import Dashboard from './Dashboard.jsx';
 import TrashTalk from './TrashTalk.jsx';
+import CoinShop from './CoinShop.jsx';
+
+const TABS = [
+  { id: 'race', label: '🏁 RACE' },
+  { id: 'shop', label: '🛒 SHOP' },
+];
 
 export default function MobileApp() {
-  const { player, clearPlayer } = usePlayer();
-  const [tab, setTab] = useState('dashboard'); // dashboard | trashtalk
+  const { player } = usePlayer();
+  const [tab, setTab] = useState('race');
+  const [showTrashTalk, setShowTrashTalk] = useState(false);
 
-  if (tab === 'trashtalk' && player) {
-    return <TrashTalk onBack={() => setTab('dashboard')} />;
+  if (showTrashTalk && player) {
+    return <TrashTalk onBack={() => setShowTrashTalk(false)} />;
   }
 
   return (
-    <div className="mobile-app">
+    <div className="mobile-app" style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       {/* Header */}
       <div style={{
         background: '#0d0d1a',
         borderBottom: '2px solid #e94560',
-        padding: '12px 16px',
+        padding: '10px 16px',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
+        flexShrink: 0,
       }}>
         <div className="pixel-text" style={{ color: '#e94560', fontSize: '16px' }}>
           THE EXPO
@@ -40,7 +48,46 @@ export default function MobileApp() {
         )}
       </div>
 
-      <Dashboard onTrashTalkTab={() => setTab('trashtalk')} />
+      {/* Tab bar */}
+      <div style={{
+        display: 'flex',
+        background: '#0d0d1a',
+        borderBottom: '1px solid #222',
+        flexShrink: 0,
+      }}>
+        {TABS.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            style={{
+              flex: 1,
+              padding: '10px',
+              background: tab === t.id ? '#16213e' : 'transparent',
+              border: 'none',
+              borderBottom: tab === t.id ? '2px solid #e94560' : '2px solid transparent',
+              color: tab === t.id ? '#e94560' : '#555',
+              cursor: 'pointer',
+              fontFamily: '"Courier New", monospace',
+              fontSize: '12px',
+              fontWeight: tab === t.id ? 'bold' : 'normal',
+              letterSpacing: '1px',
+              transition: 'color 0.15s, border-color 0.15s',
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      <div style={{ flex: 1, overflowY: 'auto' }}>
+        {tab === 'race' && (
+          <Dashboard onTrashTalkTab={() => setShowTrashTalk(true)} />
+        )}
+        {tab === 'shop' && (
+          <CoinShop />
+        )}
+      </div>
     </div>
   );
 }

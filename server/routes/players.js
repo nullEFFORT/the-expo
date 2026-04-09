@@ -2,11 +2,14 @@ import { Router } from 'express';
 import {
   createPlayer, getPlayer, getAllPlayers, getActiveRace,
   joinRace, getRaceEntry, getPlayerByToastGuid,
+  updatePlayerBOHPartner, updatePlayerCharacter,
 } from '../db.js';
 import { broadcast } from '../sse.js';
 import logger from '../logger.js';
 
 const router = Router();
+
+const BOH_ROLES = ['line_cook', 'sous_chef', 'dishwasher', 'prep_cook', 'expo'];
 
 const VEHICLE_TYPES = [
   'shopping_cart',
@@ -26,7 +29,10 @@ const COLOR_SCHEMES = [
 
 // Join a race via token
 router.post('/players/join', (req, res) => {
-  const { joinToken, displayName, vehicleType, colorScheme, toastEmployeeGuid } = req.body;
+  const {
+    joinToken, displayName, vehicleType, colorScheme, toastEmployeeGuid,
+    bohPartnerName, bohPartnerRole, characterConfig,
+  } = req.body;
 
   if (!joinToken || !displayName) {
     return res.status(400).json({ error: 'joinToken and displayName are required' });
@@ -42,6 +48,9 @@ router.post('/players/join', (req, res) => {
   const vehicle = VEHICLE_TYPES.includes(vehicleType) ? vehicleType : 'shopping_cart';
   const color = COLOR_SCHEMES.includes(colorScheme) ? colorScheme : COLOR_SCHEMES[Math.floor(Math.random() * COLOR_SCHEMES.length)];
 
+  // Validate BOH role if provided
+  const bohRole = bohPartnerRole && BOH_ROLES.includes(bohPartnerRole) ? bohPartnerRole : null;
+
   // Create or update player
   // Use a generated GUID if no toast GUID provided
   const guid = toastEmployeeGuid || `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -53,6 +62,14 @@ router.post('/players/join', (req, res) => {
     colorScheme: color,
   });
 
+  // Store optional BOH and character data
+  if (bohPartnerName || bohRole) {
+    updatePlayerBOHPartner(player.id, bohPartnerName || null, bohRole);
+  }
+  if (characterConfig && typeof characterConfig === 'object') {
+    updatePlayerCharacter(player.id, characterConfig);
+  }
+
   // Join the active race
   joinRace(race.id, player.id);
   const entry = getRaceEntry(race.id, player.id);
@@ -62,6 +79,8 @@ router.post('/players/join', (req, res) => {
     displayName: player.display_name,
     vehicleType: player.vehicle_type,
     colorScheme: player.color_scheme,
+    bohPartnerName: player.boh_partner_name,
+    bohPartnerRole: player.boh_partner_role,
   });
 
   logger.info(`Player joined: ${player.display_name} (id=${player.id}) → race ${race.id}`);

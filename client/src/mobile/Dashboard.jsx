@@ -10,7 +10,6 @@ export default function Dashboard({ onTrashTalkTab }) {
   const [race, setRace] = useState(null);
   const [lastEvent, setLastEvent] = useState(null);
 
-  // Load initial state
   useEffect(() => {
     api.getCurrentRace().then(data => {
       if (data.race) {
@@ -84,6 +83,123 @@ export default function Dashboard({ onTrashTalkTab }) {
     );
   }
 
+  // ─── ACTIVE RACE: pit-board view ───────────────────────────────────────────
+  if (race) {
+    return (
+      <div style={{ padding: '16px' }}>
+        {/* Corner toast — less intrusive during race */}
+        {lastEvent && (
+          <div style={{
+            position: 'fixed',
+            top: '60px',
+            right: '12px',
+            maxWidth: '200px',
+            background: lastEvent.type === 'power_up' ? '#1a3a0a' :
+              lastEvent.type === 'spinout' ? '#3a0a0a' :
+              lastEvent.type === 'trash_talk' ? '#0a0a3a' : '#222',
+            border: '1px solid',
+            borderColor: lastEvent.type === 'power_up' ? '#4a8' :
+              lastEvent.type === 'spinout' ? '#e44' :
+              lastEvent.type === 'trash_talk' ? '#66f' : '#888',
+            padding: '8px 10px',
+            fontSize: '12px',
+            fontFamily: '"Courier New", monospace',
+            zIndex: 100,
+            animation: 'slideIn 0.2s ease-out',
+          }}>
+            {lastEvent.type === 'power_up' && `${lastEvent.emoji} ${lastEvent.label}`}
+            {lastEvent.type === 'spinout' && `${lastEvent.emoji} ${lastEvent.label}`}
+            {lastEvent.type === 'trash_talk' && `💬 ${lastEvent.fromName}: "${lastEvent.message}"`}
+          </div>
+        )}
+
+        {/* Big position */}
+        <div style={{
+          background: '#16213e',
+          border: '3px solid #e94560',
+          padding: '24px 20px 16px',
+          textAlign: 'center',
+          marginBottom: '12px',
+        }}>
+          <div style={{ color: '#888', fontSize: '10px', letterSpacing: '3px', marginBottom: '2px' }}>
+            POSITION
+          </div>
+          <div className="pixel-text glow" style={{
+            color: myEntry?.position === 1 ? '#ffd700' : '#e94560',
+            fontSize: '80px',
+            lineHeight: 1,
+          }}>
+            {myEntry ? `P${myEntry.position}` : '--'}
+          </div>
+          <div style={{
+            color: '#fff',
+            fontSize: '28px',
+            fontFamily: '"Courier New", monospace',
+            fontWeight: 'bold',
+            marginTop: '8px',
+          }}>
+            {myEntry ? `$${myEntry.score.toFixed(0)}` : '$0'}
+          </div>
+          <div style={{ color: '#666', fontSize: '11px', marginTop: '4px' }}>
+            {player.displayName}
+          </div>
+        </div>
+
+        {/* Full leaderboard */}
+        <div style={{
+          background: '#16213e',
+          border: '1px solid #333',
+          padding: '12px',
+        }}>
+          <div style={{ color: '#e94560', fontSize: '11px', fontWeight: 'bold', letterSpacing: '2px', marginBottom: '8px' }}>
+            STANDINGS
+          </div>
+          {[...entries].sort((a, b) => a.position - b.position).map(entry => (
+            <div key={entry.playerId} style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '8px 4px',
+              borderBottom: '1px solid #1a1a2e',
+              fontFamily: '"Courier New", monospace',
+              fontSize: '14px',
+              background: entry.playerId === player.id ? 'rgba(233,69,96,0.1)' : 'transparent',
+            }}>
+              <span style={{
+                color: entry.playerId === player.id ? '#e94560' : '#aaa',
+                fontWeight: entry.playerId === player.id ? 'bold' : 'normal',
+              }}>
+                <span style={{ color: '#555', marginRight: '8px', fontSize: '12px' }}>
+                  P{entry.position}
+                </span>
+                {entry.displayName}
+              </span>
+              <span style={{
+                color: entry.playerId === player.id ? '#fff' : '#888',
+                fontWeight: entry.playerId === player.id ? 'bold' : 'normal',
+              }}>
+                ${entry.score.toFixed(0)}
+              </span>
+            </div>
+          ))}
+          {entries.length === 0 && (
+            <div style={{ color: '#444', fontSize: '12px', textAlign: 'center', padding: '12px' }}>
+              Waiting for race data...
+            </div>
+          )}
+        </div>
+
+        <style>{`
+          @keyframes slideIn {
+            from { transform: translateX(20px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  // ─── NO ACTIVE RACE: full dashboard ────────────────────────────────────────
   return (
     <div style={{ padding: '16px' }}>
       {/* Event toast */}
@@ -101,7 +217,7 @@ export default function Dashboard({ onTrashTalkTab }) {
           fontSize: '14px',
           fontFamily: '"Courier New", monospace',
           textAlign: 'center',
-          animation: 'slideIn 0.3s ease-out',
+          animation: 'slideInTop 0.3s ease-out',
         }}>
           {lastEvent.type === 'power_up' && `${lastEvent.emoji} ${lastEvent.label}`}
           {lastEvent.type === 'spinout' && `${lastEvent.emoji} ${lastEvent.label}`}
@@ -145,6 +261,18 @@ export default function Dashboard({ onTrashTalkTab }) {
         <StatBox label="SPINOUTS" value={myEntry?.spinouts || 0} color="#e44" />
       </div>
 
+      {/* No race message */}
+      <div style={{
+        background: '#16213e',
+        border: '1px solid #333',
+        padding: '20px',
+        textAlign: 'center',
+        marginBottom: '16px',
+      }}>
+        <div style={{ color: '#555', fontSize: '12px', letterSpacing: '2px' }}>NO ACTIVE RACE</div>
+        <div style={{ color: '#333', fontSize: '11px', marginTop: '6px' }}>Waiting for the next race to start...</div>
+      </div>
+
       {/* Mini Leaderboard */}
       <div style={{
         background: '#16213e',
@@ -181,7 +309,7 @@ export default function Dashboard({ onTrashTalkTab }) {
       </button>
 
       <style>{`
-        @keyframes slideIn {
+        @keyframes slideInTop {
           from { transform: translateY(-20px); opacity: 0; }
           to { transform: translateY(0); opacity: 1; }
         }

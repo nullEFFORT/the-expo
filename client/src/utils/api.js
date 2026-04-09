@@ -20,7 +20,7 @@ export const api = {
   getRaceQR: () => request('/races/qr'),
   getRaceHistory: () => request('/races/history'),
 
-  // Players
+  // Players — joinRace now accepts bohPartnerName, bohPartnerRole, characterConfig
   joinRace: (data) => request('/players/join', { method: 'POST', body: JSON.stringify(data) }),
   getPlayer: (id) => request(`/players/${id}`),
   getAllPlayers: () => request('/players'),
@@ -30,6 +30,15 @@ export const api = {
   getTrashTalkMessages: () => request('/trashtalk/messages'),
   sendTrashTalk: (data) => request('/trashtalk', { method: 'POST', body: JSON.stringify(data) }),
   getRecentTrashTalk: () => request('/trashtalk/recent'),
+
+  // Coins & prizes
+  getCoinBalance: (playerId) => request(`/coins/balance/${playerId}`),
+  getPrizes: () => request('/prizes'),
+  redeemPrize: (playerId, prizeId) => request('/coins/redeem', {
+    method: 'POST',
+    body: JSON.stringify({ playerId, prizeId }),
+  }),
+  getRedemptions: (playerId) => request(`/coins/redemptions/${playerId}`),
 
   // Test webhook
   testWebhook: (data) => request('/webhook/test', { method: 'POST', body: JSON.stringify(data) }),

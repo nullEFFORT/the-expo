@@ -4,7 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import {
   getActiveRace, createRace, finishRace, getRaceEntries,
-  getRaceHistory, getAllPlayers,
+  getRaceHistory, getAllPlayers, addCoins,
+  createPrize, getActivePrizes, getAllPrizes, updatePrize, deletePrize,
+  getAllRedemptions, fulfillRedemption,
 } from '../db.js';
 import { broadcast, getClientStats } from '../sse.js';
 import config from '../config.js';
@@ -149,17 +151,84 @@ router.post('/admin/races/finish', requirePin, (req, res) => {
   const finished = finishRace(race.id);
   const entries = getRaceEntries(race.id);
 
+  // Award placement coins
+  const PLACEMENT_COINS = { 1: 100, 2: 50, 3: 25 };
+  const DEFAULT_PARTICIPATION_COINS = 10;
+  for (const entry of entries) {
+    const coins = PLACEMENT_COINS[entry.position] ?? DEFAULT_PARTICIPATION_COINS;
+    const reason = entry.position <= 3
+      ? `P${entry.position} finish in race "${race.name}"`
+      : `Participation in race "${race.name}"`;
+    try {
+      addCoins(entry.player_id, coins, reason, race.id);
+    } catch (err) {
+      logger.error(`Failed to award coins to player ${entry.player_id}: ${err.message}`);
+    }
+  }
+
   broadcast('race_finished', {
     race: finished,
     results: entries.map(e => ({
       position: e.position,
       playerName: e.display_name,
       score: e.score,
+      coinsAwarded: PLACEMENT_COINS[e.position] ?? DEFAULT_PARTICIPATION_COINS,
     })),
   });
 
   logger.info(`[Admin] Race finished: id=${race.id}`);
   res.json({ race: finished, results: entries });
+});
+
+// ── Prize Management ─────────────────────────────────────────────────
+
+// Get all prizes (admin — includes inactive)
+router.get('/admin/prizes', requirePin, (req, res) => {
+  res.json({ prizes: getAllPrizes() });
+});
+
+// Create a prize
+router.post('/admin/prizes', requirePin, (req, res) => {
+  const { name, description, costCoins, imageUrl, quantityAvailable } = req.body;
+  if (!name || costCoins === undefined) {
+    return res.status(400).json({ error: 'name and costCoins are required' });
+  }
+  const prize = createPrize({ name, description, costCoins, imageUrl, quantityAvailable });
+  logger.info(`[Admin] Prize created: "${name}" (${costCoins} coins)`);
+  res.status(201).json({ prize });
+});
+
+// Update a prize
+router.patch('/admin/prizes/:id', requirePin, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const updates = {};
+  const allowed = ['name', 'description', 'cost_coins', 'image_url', 'quantity_available', 'active'];
+  // Accept camelCase too
+  if (req.body.costCoins !== undefined) updates.cost_coins = req.body.costCoins;
+  if (req.body.imageUrl !== undefined) updates.image_url = req.body.imageUrl;
+  if (req.body.quantityAvailable !== undefined) updates.quantity_available = req.body.quantityAvailable;
+  for (const key of ['name', 'description', 'active']) {
+    if (req.body[key] !== undefined) updates[key] = req.body[key];
+  }
+  const prize = updatePrize(id, updates);
+  res.json({ prize });
+});
+
+// Soft-delete (deactivate) a prize
+router.delete('/admin/prizes/:id', requirePin, (req, res) => {
+  deletePrize(parseInt(req.params.id, 10));
+  res.json({ ok: true });
+});
+
+// Get all pending redemptions
+router.get('/admin/redemptions', requirePin, (req, res) => {
+  res.json({ redemptions: getAllRedemptions() });
+});
+
+// Fulfill a redemption
+router.post('/admin/redemptions/:id/fulfill', requirePin, (req, res) => {
+  const redemption = fulfillRedemption(parseInt(req.params.id, 10));
+  res.json({ redemption });
 });
 
 // Get race history

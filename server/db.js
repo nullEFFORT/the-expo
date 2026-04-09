@@ -83,11 +83,53 @@ export function initDb() {
       prize TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS coin_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      amount INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      race_id INTEGER REFERENCES races(id),
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS prizes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      description TEXT,
+      cost_coins INTEGER NOT NULL,
+      image_url TEXT,
+      quantity_available INTEGER DEFAULT -1,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS prize_redemptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      prize_id INTEGER NOT NULL REFERENCES prizes(id),
+      coins_spent INTEGER NOT NULL,
+      fulfilled INTEGER NOT NULL DEFAULT 0,
+      fulfilled_at TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_orders_race ON orders(race_id);
     CREATE INDEX IF NOT EXISTS idx_orders_player ON orders(player_id);
     CREATE INDEX IF NOT EXISTS idx_race_entries_race ON race_entries(race_id);
     CREATE INDEX IF NOT EXISTS idx_trash_talk_race ON trash_talk(race_id);
+    CREATE INDEX IF NOT EXISTS idx_coin_tx_player ON coin_transactions(player_id);
   `);
+
+  // Migrations for existing DBs — safe to re-run (errors = column already exists)
+  const playerMigrations = [
+    'ALTER TABLE players ADD COLUMN boh_partner_name TEXT',
+    'ALTER TABLE players ADD COLUMN boh_partner_role TEXT',
+    'ALTER TABLE players ADD COLUMN coins INTEGER DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN character_config TEXT',
+  ];
+  for (const sql of playerMigrations) {
+    try { db.exec(sql); } catch { /* column already exists */ }
+  }
 
   logger.info(`Database initialized at ${DB_PATH}`);
 }
@@ -129,6 +171,170 @@ export function getAllPlayers() {
 
 export function touchPlayer(id) {
   prepare('touchPlayer', "UPDATE players SET last_seen_at = datetime('now') WHERE id = ?").run(id);
+}
+
+export function updatePlayerBOHPartner(playerId, name, role) {
+  prepare('updateBOH', `
+    UPDATE players SET boh_partner_name = ?, boh_partner_role = ? WHERE id = ?
+  `).run(name, role, playerId);
+}
+
+export function updatePlayerCharacter(playerId, characterConfig) {
+  prepare('updateCharacter', `
+    UPDATE players SET character_config = ? WHERE id = ?
+  `).run(JSON.stringify(characterConfig), playerId);
+}
+
+export function getPlayerCoins(playerId) {
+  const row = prepare('getCoins', 'SELECT coins FROM players WHERE id = ?').get(playerId);
+  return row ? row.coins : 0;
+}
+
+export function addCoins(playerId, amount, reason, raceId = null) {
+  const tx = db.transaction(() => {
+    prepare('insertCoinTx', `
+      INSERT INTO coin_transactions (player_id, amount, reason, race_id)
+      VALUES (?, ?, ?, ?)
+    `).run(playerId, amount, reason, raceId);
+    prepare('incrementCoins', `
+      UPDATE players SET coins = coins + ? WHERE id = ?
+    `).run(amount, playerId);
+  });
+  tx();
+}
+
+export function spendCoins(playerId, amount, reason) {
+  const tx = db.transaction(() => {
+    const row = prepare('getCoinsForSpend', 'SELECT coins FROM players WHERE id = ?').get(playerId);
+    if (!row || row.coins < amount) {
+      throw new Error(`Insufficient coins: have ${row ? row.coins : 0}, need ${amount}`);
+    }
+    prepare('insertSpendTx', `
+      INSERT INTO coin_transactions (player_id, amount, reason)
+      VALUES (?, ?, ?)
+    `).run(playerId, -amount, reason);
+    prepare('decrementCoins', `
+      UPDATE players SET coins = coins - ? WHERE id = ?
+    `).run(amount, playerId);
+  });
+  tx();
+}
+
+export function getCoinTransactions(playerId, limit = 20) {
+  return prepare('getCoinTxs', `
+    SELECT * FROM coin_transactions WHERE player_id = ?
+    ORDER BY created_at DESC LIMIT ?
+  `).all(playerId, limit);
+}
+
+// ── Prizes ───────────────────────────────────────────────────────────
+
+export function createPrize({ name, description, costCoins, imageUrl, quantityAvailable }) {
+  const result = prepare('createPrize', `
+    INSERT INTO prizes (name, description, cost_coins, image_url, quantity_available)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(name, description || null, costCoins, imageUrl || null, quantityAvailable ?? -1);
+  return getPrize(result.lastInsertRowid);
+}
+
+export function getPrize(id) {
+  return prepare('getPrize', 'SELECT * FROM prizes WHERE id = ?').get(id);
+}
+
+export function getActivePrizes() {
+  return prepare('getActivePrizes', `
+    SELECT * FROM prizes
+    WHERE active = 1 AND (quantity_available = -1 OR quantity_available > 0)
+    ORDER BY cost_coins ASC
+  `).all();
+}
+
+export function getAllPrizes() {
+  return prepare('getAllPrizes', 'SELECT * FROM prizes ORDER BY created_at DESC').all();
+}
+
+export function updatePrize(id, updates) {
+  const allowed = ['name', 'description', 'cost_coins', 'image_url', 'quantity_available', 'active'];
+  const fields = [];
+  const values = [];
+  for (const key of allowed) {
+    if (updates[key] !== undefined) {
+      fields.push(`${key} = ?`);
+      values.push(updates[key]);
+    }
+  }
+  if (fields.length === 0) return getPrize(id);
+  values.push(id);
+  db.prepare(`UPDATE prizes SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  return getPrize(id);
+}
+
+export function deletePrize(id) {
+  prepare('softDeletePrize', 'UPDATE prizes SET active = 0 WHERE id = ?').run(id);
+}
+
+export function redeemPrize(playerId, prizeId) {
+  const tx = db.transaction(() => {
+    const prize = prepare('getPrizeForRedeem', 'SELECT * FROM prizes WHERE id = ? AND active = 1').get(prizeId);
+    if (!prize) throw new Error('Prize not found or inactive');
+    if (prize.quantity_available !== -1 && prize.quantity_available <= 0) {
+      throw new Error('Prize out of stock');
+    }
+
+    const player = prepare('getPlayerForRedeem', 'SELECT coins FROM players WHERE id = ?').get(playerId);
+    if (!player || player.coins < prize.cost_coins) {
+      throw new Error(`Insufficient coins: have ${player ? player.coins : 0}, need ${prize.cost_coins}`);
+    }
+
+    // Deduct coins
+    prepare('deductForRedeem', 'UPDATE players SET coins = coins - ? WHERE id = ?').run(prize.cost_coins, playerId);
+    prepare('insertRedeemTx', `
+      INSERT INTO coin_transactions (player_id, amount, reason)
+      VALUES (?, ?, ?)
+    `).run(playerId, -prize.cost_coins, `Redeemed: ${prize.name}`);
+
+    // Decrement quantity if finite
+    if (prize.quantity_available !== -1) {
+      prepare('decrementQty', 'UPDATE prizes SET quantity_available = quantity_available - 1 WHERE id = ?').run(prizeId);
+    }
+
+    // Create redemption record
+    const result = prepare('insertRedemption', `
+      INSERT INTO prize_redemptions (player_id, prize_id, coins_spent)
+      VALUES (?, ?, ?)
+    `).run(playerId, prizeId, prize.cost_coins);
+
+    return result.lastInsertRowid;
+  });
+  const redemptionId = tx();
+  return prepare('getRedemption', 'SELECT * FROM prize_redemptions WHERE id = ?').get(redemptionId);
+}
+
+export function getRedemptions(playerId) {
+  return prepare('getPlayerRedemptions', `
+    SELECT pr.*, p.name as prize_name, p.description as prize_description
+    FROM prize_redemptions pr
+    JOIN prizes p ON p.id = pr.prize_id
+    WHERE pr.player_id = ?
+    ORDER BY pr.created_at DESC
+  `).all(playerId);
+}
+
+export function getAllRedemptions() {
+  return prepare('getAllRedemptions', `
+    SELECT pr.*, pl.display_name as player_name, p.name as prize_name
+    FROM prize_redemptions pr
+    JOIN players pl ON pl.id = pr.player_id
+    JOIN prizes p ON p.id = pr.prize_id
+    ORDER BY pr.created_at DESC
+  `).all();
+}
+
+export function fulfillRedemption(redemptionId) {
+  prepare('fulfillRedemption', `
+    UPDATE prize_redemptions SET fulfilled = 1, fulfilled_at = datetime('now') WHERE id = ?
+  `).run(redemptionId);
+  return prepare('getRedemptionById', 'SELECT * FROM prize_redemptions WHERE id = ?').get(redemptionId);
 }
 
 // ── Races ────────────────────────────────────────────────────────────
@@ -255,6 +461,14 @@ export function insertOrder(order) {
     order.hasComp ? 1 : 0,
     order.revenueCenter
   );
+}
+
+export function getPlayerDessertOrderCount(playerId, raceId) {
+  const row = prepare('dessertCount', `
+    SELECT COUNT(*) as cnt FROM orders
+    WHERE player_id = ? AND race_id = ? AND has_dessert = 1
+  `).get(playerId, raceId);
+  return row ? row.cnt : 0;
 }
 
 // ── Trash Talk ───────────────────────────────────────────────────────

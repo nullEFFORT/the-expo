@@ -7,9 +7,9 @@ import { calculateLayout } from './LayoutManager.js';
 const BASE_SPEED = 0.3;
 const ACTIVE_SPEED = 2;
 const BOOST_SPEED = 6;
-const GHOST_ROAD_SCALE = 200; // Z units per full lap of score difference
-const GHOST_VISIBLE_MIN = -250; // Furthest visible ghost (ahead)
-const GHOST_VISIBLE_MAX = 15;   // Behind camera cutoff
+const WORLD_LENGTH = 400;            // Shared road length
+const LEADER_Z = -10;                // Leader always sits here
+const RANK_SPACING = 8;              // Z units between consecutive ranks (constant gap)
 
 // ── FBX Model Loader ─────────────────────────────────────────────────
 
@@ -25,18 +25,12 @@ function loadCarModels() {
       (fbx) => {
         loadedFBXScene = fbx;
         const groups = [];
-        fbx.children.forEach((child, i) => {
+        fbx.children.forEach((child) => {
           let meshCount = 0;
           child.traverse(c => { if (c.isMesh) meshCount++; });
-          if (meshCount > 0) groups.push({ index: i, name: child.name, node: child });
+          if (meshCount > 0) groups.push({ name: child.name, node: child });
         });
-        fbxCarGroups = groups.length > 1 ? groups : [];
-        if (fbxCarGroups.length === 0) {
-          fbx.traverse(child => {
-            if (child.isMesh) fbxCarGroups.push({ index: fbxCarGroups.length, name: child.name, node: child });
-          });
-        }
-        console.log(`Loaded ${fbxCarGroups.length} car models`);
+        fbxCarGroups = groups;
         resolve(fbxCarGroups);
       },
       null,
@@ -47,8 +41,8 @@ function loadCarModels() {
 
 function cloneCarModel(index) {
   if (!fbxCarGroups.length) return null;
-  const carDef = fbxCarGroups[index % fbxCarGroups.length];
-  const clone = carDef.node.clone();
+  const def = fbxCarGroups[index % fbxCarGroups.length];
+  const clone = def.node.clone();
   clone.traverse(child => {
     if (child.isMesh && child.material) {
       child.material = Array.isArray(child.material) ? child.material.map(m => m.clone()) : child.material.clone();
@@ -58,34 +52,26 @@ function cloneCarModel(index) {
   return clone;
 }
 
-function prepareCarModel(carModel, kartColor, opacity = 1) {
-  // FBX Z-up → Y-up, face forward
+function prepareCarModel(carModel, kartColor) {
   carModel.rotation.set(-Math.PI / 2, 0, Math.PI);
-  // Normalize scale
   const box = new THREE.Box3().setFromObject(carModel);
   const size = box.getSize(new THREE.Vector3());
   const scale = 3 / Math.max(size.x, size.y, size.z);
   carModel.scale.multiplyScalar(scale);
-  // Center and ground
   const sb = new THREE.Box3().setFromObject(carModel);
   const center = sb.getCenter(new THREE.Vector3());
   carModel.position.x -= center.x;
   carModel.position.z -= center.z;
   carModel.position.y -= sb.min.y;
-  // Tint + transparency, and find wheels
+
   const wheels = [];
   carModel.traverse(child => {
     if (child.isMesh && child.material) {
       if (child.material.emissive) {
         child.material.emissive.set(kartColor);
-        child.material.emissiveIntensity = 0.2;
-      }
-      if (opacity < 1) {
-        child.material.transparent = true;
-        child.material.opacity = opacity;
+        child.material.emissiveIntensity = 0.15;
       }
     }
-    // Find wheel objects by name
     const name = (child.name || '').toLowerCase();
     if (name.includes('wheel') || name.includes('tire') || name.includes('rim')) {
       wheels.push(child);
@@ -107,48 +93,7 @@ function createFallbackKart(kartColor) {
   for (const [x, y, z] of [[-0.9,.3,-.9],[.9,.3,-.9],[-.9,.3,.9],[.9,.3,.9]]) {
     const w = new THREE.Mesh(wGeo, wMat); w.rotation.z = Math.PI/2; w.position.set(x,y,z); g.add(w);
   }
-  const hGeo = new THREE.SphereGeometry(0.25, 8, 8);
-  g.add(new THREE.Mesh(hGeo, new THREE.MeshStandardMaterial({ color: kartColor })).translateX(-0.2).translateY(1.1).translateZ(-0.2));
-  g.add(new THREE.Mesh(hGeo, new THREE.MeshStandardMaterial({ color: 0xffffff })).translateX(0.2).translateY(1.05).translateZ(0.5));
   return g;
-}
-
-// ── Scenery ──────────────────────────────────────────────────────────
-
-function createScenery(scene) {
-  const sceneryObjects = [];
-  const types = [
-    () => { // Tree — trunk + foliage
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0x6b4226 })).translateY(0.75));
-      g.add(new THREE.Mesh(new THREE.ConeGeometry(0.8, 2, 7), new THREE.MeshStandardMaterial({ color: 0x2d7a27 })).translateY(2.2));
-      return g;
-    },
-    () => { // Bush
-      return new THREE.Mesh(new THREE.SphereGeometry(0.6, 6, 5), new THREE.MeshStandardMaterial({ color: 0x3a8a2a }));
-    },
-    () => { // Barrier
-      return new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 3), new THREE.MeshStandardMaterial({ color: 0xcccccc }));
-    },
-    () => { // Light pole
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4, 6), new THREE.MeshStandardMaterial({ color: 0x888888 })).translateY(2));
-      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.15), new THREE.MeshBasicMaterial({ color: 0xffffcc })).translateY(4));
-      return g;
-    },
-  ];
-
-  for (let i = 0; i < 40; i++) {
-    const typeFn = types[Math.floor(Math.random() * types.length)];
-    const obj = typeFn();
-    const side = Math.random() > 0.5 ? 1 : -1;
-    const xOffset = 8 + Math.random() * 15;
-    obj.position.set(side * xOffset, 0, -Math.random() * 280);
-    obj.rotation.y = Math.random() * Math.PI * 2;
-    scene.add(obj);
-    sceneryObjects.push(obj);
-  }
-  return sceneryObjects;
 }
 
 // ── Component ────────────────────────────────────────────────────────
@@ -159,18 +104,19 @@ export default function SplitScreenGame({
 }) {
   const containerRef = useRef(null);
   const rendererRef = useRef(null);
-  const playersRef = useRef({});
-  const entriesRef = useRef([]); // Current entries for animation loop access
+  const worldRef = useRef(null);       // { scene, karts: {}, dashes, rumbles, scenery }
+  const camerasRef = useRef({});       // playerId -> { camera, kart, state }
+  const entriesRef = useRef([]);
   const animRef = useRef(null);
   const [layouts, setLayouts] = useState([]);
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
   const [ready, setReady] = useState(false);
-  const [proximityWarnings, setProximityWarnings] = useState({}); // playerId -> warning text
+  const [proximityWarnings, setProximityWarnings] = useState({});
 
-  // Keep entriesRef in sync
   useEffect(() => { entriesRef.current = entries || []; }, [entries]);
 
-  // Initialize renderer
+  // ── Initialize renderer + shared world ──────────────────────────
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || rendererRef.current) return;
@@ -188,15 +134,117 @@ export default function SplitScreenGame({
     el.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
+    // Build the SHARED world ONCE
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x87CEEB, 0.005);
+    scene.background = new THREE.Color(0x87CEEB);
+
+    // Lighting
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const sun = new THREE.DirectionalLight(0xfff5e6, 1.0);
+    sun.position.set(10, 20, 5); sun.castShadow = true; scene.add(sun);
+
+    // Road — one long strip
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, WORLD_LENGTH),
+      new THREE.MeshStandardMaterial({ color: 0x3a3a4a, roughness: 0.9 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, -0.01, -WORLD_LENGTH / 2 + 50);
+    road.receiveShadow = true;
+    scene.add(road);
+
+    // Side lines
+    for (const x of [-6, 6]) {
+      const line = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.2, WORLD_LENGTH),
+        new THREE.MeshBasicMaterial({ color: 0xeeeeee })
+      );
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, 0.01, -WORLD_LENGTH / 2 + 50);
+      scene.add(line);
+    }
+
+    // Lane dashes — spaced along the whole road
+    const scrollDashes = [];
+    for (let z = 50; z > -WORLD_LENGTH + 50; z -= 6) {
+      const dash = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.15, 2),
+        new THREE.MeshBasicMaterial({ color: 0xcccccc })
+      );
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.01, z);
+      scene.add(dash);
+      scrollDashes.push(dash);
+    }
+
+    // Rumble strips — red/white along the edges
+    const scrollRumbles = [];
+    for (let z = 50; z > -WORLD_LENGTH + 50; z -= 3) {
+      const isRed = Math.floor(z / 3) % 2 === 0;
+      for (const x of [-6.5, 6.5]) {
+        const r = new THREE.Mesh(
+          new THREE.BoxGeometry(0.8, 0.05, 2.5),
+          new THREE.MeshBasicMaterial({ color: isRed ? 0xcc2222 : 0xeeeeee })
+        );
+        r.position.set(x, 0, z);
+        scene.add(r);
+        scrollRumbles.push(r);
+      }
+    }
+
+    // Grass
+    for (const x of [-30, 30]) {
+      const g = new THREE.Mesh(
+        new THREE.PlaneGeometry(50, WORLD_LENGTH),
+        new THREE.MeshStandardMaterial({ color: 0x4a8a3a, roughness: 1 })
+      );
+      g.rotation.x = -Math.PI / 2;
+      g.position.set(x, -0.02, -WORLD_LENGTH / 2 + 50);
+      scene.add(g);
+    }
+
+    // Scenery — distribute along the whole road
+    const sceneryCount = 300;
+    const sceneryMakers = [
+      () => {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0x6b4226 })).translateY(0.75));
+        g.add(new THREE.Mesh(new THREE.ConeGeometry(0.8, 2, 7), new THREE.MeshStandardMaterial({ color: 0x2d7a27 })).translateY(2.2));
+        return g;
+      },
+      () => new THREE.Mesh(new THREE.SphereGeometry(0.6, 6, 5), new THREE.MeshStandardMaterial({ color: 0x3a8a2a })),
+      () => new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 3), new THREE.MeshStandardMaterial({ color: 0xcccccc })),
+      () => {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4, 6), new THREE.MeshStandardMaterial({ color: 0x888888 })).translateY(2));
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.15), new THREE.MeshBasicMaterial({ color: 0xffffcc })).translateY(4));
+        return g;
+      },
+    ];
+    const scrollScenery = [];
+    for (let i = 0; i < sceneryCount; i++) {
+      const obj = sceneryMakers[Math.floor(Math.random() * sceneryMakers.length)]();
+      const side = Math.random() > 0.5 ? 1 : -1;
+      const xOff = 8 + Math.random() * 15;
+      const zPos = 50 - Math.random() * (WORLD_LENGTH - 100);
+      obj.position.set(side * xOff, 0, zPos);
+      obj.rotation.y = Math.random() * Math.PI * 2;
+      scene.add(obj);
+      scrollScenery.push(obj);
+    }
+
+    worldRef.current = { scene, karts: {}, dashes: scrollDashes, rumbles: scrollRumbles, scenery: scrollScenery };
+
     const resizeObs = new ResizeObserver(([e]) => {
       renderer.setSize(e.contentRect.width, e.contentRect.height);
       setContainerSize({ w: e.contentRect.width, h: e.contentRect.height });
     });
     resizeObs.observe(el);
 
-    loadCarModels()
-      .then(() => setReady(true))
-      .catch(() => setReady(true));
+    loadCarModels().then(() => setReady(true)).catch(() => setReady(true));
+
+    // ── Animation Loop ────────────────────────────────────────────
 
     const clock = new THREE.Clock();
     function animate() {
@@ -205,13 +253,20 @@ export default function SplitScreenGame({
       const time = clock.getElapsedTime();
       renderer.clear();
 
-      const currentEntries = entriesRef.current;
-      for (const p of Object.values(playersRef.current)) {
-        updatePlayer(p, delta, time, currentEntries);
-        renderer.setViewport(p.viewport.x, p.viewport.y, p.viewport.w, p.viewport.h);
-        renderer.setScissor(p.viewport.x, p.viewport.y, p.viewport.w, p.viewport.h);
+      const world = worldRef.current;
+      if (!world) return;
+
+      // Update all karts FIRST (position, curves, effects)
+      updateAllKarts(delta, time);
+
+      // Then render each player's camera into its viewport
+      for (const [pid, camState] of Object.entries(camerasRef.current)) {
+        const vp = camState.viewport;
+        if (!vp || vp.w === 0) continue;
+        renderer.setViewport(vp.x, vp.y, vp.w, vp.h);
+        renderer.setScissor(vp.x, vp.y, vp.w, vp.h);
         renderer.setScissorTest(true);
-        renderer.render(p.scene, p.camera);
+        renderer.render(world.scene, camState.camera);
       }
     }
     animate();
@@ -222,92 +277,136 @@ export default function SplitScreenGame({
       renderer.dispose();
       el.removeChild(renderer.domElement);
       rendererRef.current = null;
-      playersRef.current = {};
+      worldRef.current = null;
+      camerasRef.current = {};
       setReady(false);
     };
   }, []);
 
-  // ── Create Player Scene ────────────────────────────────────────
+  // ── Update all karts (runs once per frame in shared world) ─────
 
-  function getOrCreatePlayer(playerId, entry) {
-    if (playersRef.current[playerId]) return playersRef.current[playerId];
+  function updateAllKarts(delta, time) {
+    const world = worldRef.current;
+    if (!world) return;
+    const lt = lapThreshold || 500;
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x87CEEB, 0.008);
-    scene.background = new THREE.Color(0x87CEEB);
+    // Calculate average scroll speed for world motion
+    const kartList = Object.values(world.karts);
+    let avgSpeed = 0;
+    for (const k of kartList) avgSpeed += k.scrollSpeed;
+    avgSpeed = kartList.length > 0 ? avgSpeed / kartList.length : BASE_SPEED;
+    // Minimum world scroll so things always move a little
+    const worldScrollAmt = Math.max(avgSpeed, 0.8) * delta * 15;
 
-    // Lighting
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    const sun = new THREE.DirectionalLight(0xfff5e6, 1.0);
-    sun.position.set(10, 20, 5); sun.castShadow = true; scene.add(sun);
-    scene.add(new THREE.DirectionalLight(0x8888ff, 0.3).translateX(-5).translateY(5).translateZ(-5));
-
-    // Road
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(12, 300, 1, 60),
-      new THREE.MeshStandardMaterial({ color: 0x3a3a4a, roughness: 0.9 })
-    );
-    road.rotation.x = -Math.PI / 2; road.position.set(0, -0.01, -130);
-    road.receiveShadow = true; scene.add(road);
-
-    // Dashes
-    const dashGeo = new THREE.PlaneGeometry(0.15, 2);
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xcccccc });
-    const dashes = [];
-    for (let z = 10; z > -280; z -= 6) {
-      const d = new THREE.Mesh(dashGeo, dashMat);
-      d.rotation.x = -Math.PI / 2; d.position.set(0, 0.01, z);
-      scene.add(d); dashes.push(d);
+    // Scroll road markings, rumble strips, scenery
+    for (const d of world.dashes) {
+      d.position.z += worldScrollAmt;
+      if (d.position.z > 50) d.position.z -= (WORLD_LENGTH - 50);
+    }
+    for (const r of world.rumbles) {
+      r.position.z += worldScrollAmt;
+      if (r.position.z > 50) r.position.z -= (WORLD_LENGTH - 50);
+    }
+    for (const s of world.scenery) {
+      s.position.z += worldScrollAmt;
+      if (s.position.z > 50) s.position.z -= (WORLD_LENGTH - 100);
     }
 
-    // Side lines
-    for (const x of [-6, 6]) {
-      const l = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 300), new THREE.MeshBasicMaterial({ color: 0xeeeeee }));
-      l.rotation.x = -Math.PI / 2; l.position.set(x, 0.01, -130); scene.add(l);
-    }
+    // First pass: compute each kart's rank-based Z + timers + curves
+    for (const k of kartList) {
+      // Timers
+      if (k.boostTimer > 0) { k.boostTimer -= delta; if (k.boostTimer <= 0) k.targetScrollSpeed = ACTIVE_SPEED; }
+      if (k.spinoutTimer > 0) { k.spinoutTimer -= delta; if (k.spinoutTimer <= 0) { k.targetScrollSpeed = BASE_SPEED; k.group.rotation.y = 0; } }
 
-    // Rumble strips
-    const rumbles = [];
-    for (let z = 10; z > -280; z -= 3) {
-      const isRed = Math.floor(z / 3) % 2 === 0;
-      for (const x of [-6.5, 6.5]) {
-        const r = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 2.5), new THREE.MeshBasicMaterial({ color: isRed ? 0xcc2222 : 0xeeeeee }));
-        r.position.set(x, 0, z); scene.add(r); rumbles.push(r);
+      // Speed easing
+      const accelRate = k.scrollSpeed < k.targetScrollSpeed ? 0.8 : 1.5;
+      k.scrollSpeed += (k.targetScrollSpeed - k.scrollSpeed) * accelRate * delta;
+
+      // Position based on RANK (not score gap) — equal spacing between positions
+      const entry = entriesRef.current.find(e => e.playerId === k.playerId);
+      if (entry && entry.position > 0) {
+        k.targetZ = LEADER_Z + (entry.position - 1) * RANK_SPACING;
+        // Slow lerp for smooth passes
+        const zGap = Math.abs(k.targetZ - k.group.position.z);
+        const lerpRate = zGap > 10 ? delta * 1.2 : delta * 0.4;
+        k.group.position.z += (k.targetZ - k.group.position.z) * lerpRate;
+      }
+
+      // Curves
+      k.curvePhase += delta * 0.5 + k.scrollSpeed * delta * 0.05;
+      const curveTarget = Math.sin(k.curvePhase) * 0.8 + Math.sin(k.curvePhase * 2.3) * 0.4;
+      k.curvature += (curveTarget - k.curvature) * delta * 1.5;
+
+      if (k.spinoutTimer <= 0) {
+        k.group.position.x = k.curvature * 1.5;
+        k.group.rotation.y = -k.curvature * 0.08;
+      }
+      k.group.position.y = Math.sin(time * 3) * 0.03 * Math.max(k.scrollSpeed, 0.3);
+
+      // Wheels
+      const wheelSpeed = k.scrollSpeed * delta * 15;
+      const model = k.group.children[0];
+      if (model?.userData?.wheels) {
+        for (const w of model.userData.wheels) w.rotation.x += wheelSpeed;
       }
     }
 
-    // Grass
-    for (const x of [-30, 30]) {
-      const g = new THREE.Mesh(new THREE.PlaneGeometry(50, 300), new THREE.MeshStandardMaterial({ color: 0x4a8a3a, roughness: 1 }));
-      g.rotation.x = -Math.PI / 2; g.position.set(x, -0.02, -130); scene.add(g);
+    // Second pass: collision detection between karts
+    for (let i = 0; i < kartList.length; i++) {
+      for (let j = i + 1; j < kartList.length; j++) {
+        const a = kartList[i];
+        const b = kartList[j];
+        const dz = Math.abs(a.group.position.z - b.group.position.z);
+        const dx = Math.abs(a.group.position.x - b.group.position.x);
+        if (dz < 3.5 && dx < 2) {
+          // Collision — push both away laterally
+          const intensity = Math.max(0, (3.5 - dz) / 3.5);
+          const dirA = a.group.position.x > b.group.position.x ? 1 : -1;
+          a.group.position.x += dirA * 0.03 * intensity;
+          b.group.position.x -= dirA * 0.03 * intensity;
+          // Vertical bump
+          a.group.position.y += Math.abs(Math.sin(time * 30)) * 0.04 * intensity;
+          b.group.position.y += Math.abs(Math.sin(time * 30 + 1)) * 0.04 * intensity;
+        }
+      }
     }
 
-    // Scenery
-    const scenery = createScenery(scene);
+    // Third pass: camera follows its kart
+    for (const [pid, camState] of Object.entries(camerasRef.current)) {
+      const kart = world.karts[pid];
+      if (!kart) continue;
+      camState.camera.position.x += (kart.group.position.x * 0.3 - camState.camera.position.x) * delta * 3;
+      // Follow Z from behind
+      const targetZ = kart.group.position.z + 9;
+      camState.camera.position.z += (targetZ - camState.camera.position.z) * delta * 5;
+      camState.camera.lookAt(kart.group.position.x, kart.group.position.y + 0.5, kart.group.position.z - 10);
+    }
+  }
 
-    // Player's kart
-    const kartGroup = new THREE.Group();
+  // ── Get or Create Kart (in shared world) ───────────────────────
+
+  function getOrCreateKart(playerId, entry) {
+    const world = worldRef.current;
+    if (!world) return null;
+    if (world.karts[playerId]) return world.karts[playerId];
+
     const kartColor = parseInt((entry.colorScheme || '#ff0000').replace('#', ''), 16);
-    const playerIndex = Object.keys(playersRef.current).length;
-    const carModel = cloneCarModel(playerIndex);
+    const index = Object.keys(world.karts).length;
+    const carModel = cloneCarModel(index);
+
+    const group = new THREE.Group();
     if (carModel) {
       prepareCarModel(carModel, kartColor);
-      kartGroup.add(carModel);
+      group.add(carModel);
     } else {
-      kartGroup.add(createFallbackKart(kartColor));
+      group.add(createFallbackKart(kartColor));
     }
-    kartGroup.position.set(0, 0, 3);
-    scene.add(kartGroup);
+    group.position.set(0, 0, LEADER_Z + 20); // Start well behind, will lerp to real position
+    world.scene.add(group);
 
-    // Camera
-    const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 200);
-    camera.position.set(0, 3.5, 9);
-    camera.lookAt(0, 0.5, -10);
-
-    const player = {
-      id: playerId,
-      scene, camera, kartGroup, dashes, rumbles, scenery,
-      viewport: { x: 0, y: 0, w: 100, h: 100 },
+    const kart = {
+      playerId,
+      group,
       scrollSpeed: BASE_SPEED,
       targetScrollSpeed: BASE_SPEED,
       curvature: 0,
@@ -316,222 +415,14 @@ export default function SplitScreenGame({
       spinoutTimer: 0,
       lastScore: entry.score || 0,
       lastScoreTime: Date.now(),
+      targetZ: LEADER_Z,
       entry,
-      // Ghost cars
-      ghostCars: {}, // otherId -> { group, label, targetZ, currentZ, curvePhase }
-      playerIndex,
     };
-
-    playersRef.current[playerId] = player;
-    return player;
+    world.karts[playerId] = kart;
+    return kart;
   }
 
-  // ── Create/Update Ghost Car ────────────────────────────────────
-
-  function getOrCreateGhost(player, otherEntry) {
-    const gid = otherEntry.playerId;
-    if (player.ghostCars[gid]) return player.ghostCars[gid];
-
-    const ghostGroup = new THREE.Group();
-    const ghostColor = parseInt((otherEntry.colorScheme || '#888888').replace('#', ''), 16);
-
-    // Use the same car model index that the other player would get
-    const otherPlayer = playersRef.current[gid];
-    const otherIndex = otherPlayer ? otherPlayer.playerIndex : Object.keys(playersRef.current).length;
-    const carModel = cloneCarModel(otherIndex);
-
-    if (carModel) {
-      prepareCarModel(carModel, ghostColor, 0.65);
-      ghostGroup.add(carModel);
-    } else {
-      const fallback = createFallbackKart(ghostColor);
-      fallback.traverse(c => {
-        if (c.isMesh && c.material) {
-          c.material = c.material.clone();
-          c.material.transparent = true;
-          c.material.opacity = 0.65;
-        }
-      });
-      ghostGroup.add(fallback);
-    }
-
-    // Name label using a sprite — no background, just text with stroke
-    const canvas = document.createElement('canvas');
-    canvas.width = 256; canvas.height = 48;
-    const ctx = canvas.getContext('2d');
-    ctx.font = 'bold 24px Courier New';
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 4;
-    ctx.strokeText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
-    ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
-    ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
-    const tex = new THREE.CanvasTexture(canvas);
-    const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-    labelSprite.scale.set(4, 1, 1);
-    labelSprite.position.y = 2.2;
-    ghostGroup.add(labelSprite);
-
-    ghostGroup.visible = false;
-    player.scene.add(ghostGroup);
-
-    const ghost = {
-      group: ghostGroup,
-      label: labelSprite,
-      labelCanvas: canvas,
-      targetZ: 0,
-      currentZ: 0,
-      curvePhase: Math.random() * 100,
-      curvature: 0,
-    };
-
-    player.ghostCars[gid] = ghost;
-    return ghost;
-  }
-
-  // ── Update Loop ────────────────────────────────────────────────
-
-  function updatePlayer(p, delta, time, allEntries) {
-    // Timers
-    if (p.boostTimer > 0) { p.boostTimer -= delta; if (p.boostTimer <= 0) p.targetScrollSpeed = ACTIVE_SPEED; }
-    if (p.spinoutTimer > 0) { p.spinoutTimer -= delta; if (p.spinoutTimer <= 0) { p.targetScrollSpeed = BASE_SPEED; p.kartGroup.rotation.y = 0; } }
-
-    // Speed
-    // Accelerate slowly, decelerate faster (feels more natural)
-    const accelRate = p.scrollSpeed < p.targetScrollSpeed ? 0.8 : 1.5;
-    p.scrollSpeed += (p.targetScrollSpeed - p.scrollSpeed) * accelRate * delta;
-    const scrollAmt = p.scrollSpeed * delta * 30;
-
-    // Scroll road elements
-    for (const d of p.dashes) { d.position.z += scrollAmt; if (d.position.z > 12) d.position.z -= 300; }
-    for (const r of p.rumbles) { r.position.z += scrollAmt; if (r.position.z > 12) r.position.z -= 300; }
-    for (const s of p.scenery) { s.position.z += scrollAmt; if (s.position.z > 15) s.position.z -= 295; }
-
-    // Curves
-    p.curvePhase += delta * 0.5 + p.scrollSpeed * delta * 0.1;
-    const curveTarget = Math.sin(p.curvePhase) * 0.6 + Math.sin(p.curvePhase * 2.3) * 0.3;
-    p.curvature += (curveTarget - p.curvature) * delta * 1.5;
-
-    if (p.spinoutTimer <= 0) {
-      p.kartGroup.position.x = p.curvature * 1.5;
-      p.kartGroup.rotation.y = -p.curvature * 0.08;
-    }
-    p.kartGroup.position.y = Math.sin(time * 3) * 0.03 * p.scrollSpeed;
-
-    // Spin wheels based on speed
-    const wheelSpeed = p.scrollSpeed * delta * 15;
-    p.kartGroup.traverse(child => {
-      if (child.userData?.wheels) {
-        for (const w of child.userData.wheels) w.rotation.x += wheelSpeed;
-      }
-    });
-    // Also check direct userData on the first child (the car model)
-    const carModel = p.kartGroup.children[0];
-    if (carModel?.userData?.wheels) {
-      for (const w of carModel.userData.wheels) w.rotation.x += wheelSpeed;
-    }
-    p.camera.position.x += (p.kartGroup.position.x * 0.3 - p.camera.position.x) * delta * 3;
-
-    // ── Update Ghost Cars ────────────────────────────────────────
-    const myScore = p.entry?.score || 0;
-    const lt = lapThreshold || 500;
-
-    for (const otherEntry of allEntries) {
-      if (otherEntry.playerId === p.id) continue;
-
-      const ghost = getOrCreateGhost(p, otherEntry);
-      const scoreDiff = otherEntry.score - myScore;
-      const targetZ = p.kartGroup.position.z - (scoreDiff / lt) * GHOST_ROAD_SCALE;
-
-      ghost.targetZ = targetZ;
-      // Lerp speed proportional to distance — small gaps crawl, big jumps snap
-      const zGap = Math.abs(ghost.targetZ - ghost.currentZ);
-      const lerpRate = zGap > 50 ? delta * 4 : zGap > 20 ? delta * 1.5 : delta * 0.4;
-      ghost.currentZ += (ghost.targetZ - ghost.currentZ) * lerpRate;
-
-      // Visibility
-      const visible = ghost.currentZ > GHOST_VISIBLE_MIN && ghost.currentZ < GHOST_VISIBLE_MAX;
-      ghost.group.visible = visible;
-
-      if (visible) {
-        // Passing logic — when ghost is near the player kart, swerve to a side to pass
-        const distToPlayer = Math.abs(ghost.currentZ - p.kartGroup.position.z);
-        const isPassingZone = distToPlayer < 15; // Close enough to need to dodge
-
-        // Pick a passing side (consistent per ghost, based on ID hash)
-        if (!ghost.passingSide) {
-          ghost.passingSide = (parseInt(String(otherEntry.playerId)) % 2 === 0) ? 3.5 : -3.5;
-        }
-
-        let xTarget;
-        if (isPassingZone) {
-          // Swerve to passing lane
-          xTarget = ghost.passingSide;
-        } else {
-          // Normal sway when not passing
-          ghost.curvePhase += delta * 0.4 + p.scrollSpeed * delta * 0.08;
-          xTarget = Math.sin(ghost.curvePhase * 1.3) * 1.5;
-        }
-
-        // Smooth lateral movement
-        ghost.curvature += (xTarget - ghost.curvature) * delta * (isPassingZone ? 2.5 : 1.5);
-
-        ghost.group.position.set(
-          ghost.curvature,
-          0.05,
-          ghost.currentZ
-        );
-        ghost.group.rotation.y = -(ghost.curvature - (ghost.prevX || 0)) * 0.3;
-        ghost.prevX = ghost.curvature;
-
-        // Update label text if position changed
-        const ctx = ghost.labelCanvas.getContext('2d');
-        ctx.clearRect(0, 0, 256, 48);
-        ctx.font = 'bold 24px Courier New';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 4;
-        ctx.strokeText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
-        ctx.fillStyle = otherEntry.colorScheme || '#ffffff';
-        ctx.fillText(`P${otherEntry.position} ${otherEntry.displayName}`, 128, 32);
-        ghost.label.material.map.needsUpdate = true;
-      }
-    }
-
-    // Hide ghosts for players no longer in the race
-    for (const [gid, ghost] of Object.entries(p.ghostCars)) {
-      if (!allEntries.find(e => e.playerId === parseInt(gid))) {
-        ghost.group.visible = false;
-      }
-    }
-  }
-
-  // ── Proximity Warnings ─────────────────────────────────────────
-
-  useEffect(() => {
-    if (!entries || entries.length < 2) { setProximityWarnings({}); return; }
-    const lt = lapThreshold || 500;
-    const threshold = lt * 0.05; // 5% of lap
-    const warnings = {};
-
-    for (const entry of entries) {
-      const closest = entries
-        .filter(e => e.playerId !== entry.playerId)
-        .map(e => ({ ...e, diff: Math.abs(e.score - entry.score) }))
-        .sort((a, b) => a.diff - b.diff)[0];
-
-      if (closest && closest.diff < threshold) {
-        if (closest.score > entry.score) {
-          warnings[entry.playerId] = `⚠️ ${closest.displayName} is RIGHT BEHIND YOU`;
-        } else {
-          warnings[entry.playerId] = `🎯 ${closest.displayName} is within striking distance`;
-        }
-      }
-    }
-    setProximityWarnings(warnings);
-  }, [entries, lapThreshold]);
-
-  // ── Layout ─────────────────────────────────────────────────────
+  // ── Layout + Camera Setup ──────────────────────────────────────
 
   const resolvedLayoutMode = (() => {
     if (race?.config) {
@@ -542,7 +433,10 @@ export default function SplitScreenGame({
   })();
 
   useEffect(() => {
-    if (!entries || entries.length === 0 || containerSize.w === 0 || !ready) { setLayouts([]); return; }
+    if (!entries || entries.length === 0 || containerSize.w === 0 || !ready) {
+      setLayouts([]);
+      return;
+    }
     const sorted = [...entries].sort((a, b) => a.position - b.position);
     const newLayouts = calculateLayout(sorted, resolvedLayoutMode, containerSize.w, containerSize.h);
     setLayouts(newLayouts);
@@ -551,63 +445,104 @@ export default function SplitScreenGame({
     for (const layout of newLayouts) {
       const entry = entries.find(e => e.playerId === layout.playerId);
       if (!entry) continue;
-      const p = getOrCreatePlayer(layout.playerId, entry);
-      p.viewport = { x: layout.x, y: rH - layout.y - layout.h, w: layout.w, h: layout.h };
-      p.camera.aspect = layout.w / layout.h;
-      p.camera.updateProjectionMatrix();
+
+      // Ensure kart exists in shared world
+      const kart = getOrCreateKart(layout.playerId, entry);
+
+      // Create/update camera for this player
+      let camState = camerasRef.current[layout.playerId];
+      if (!camState) {
+        const camera = new THREE.PerspectiveCamera(65, layout.w / layout.h, 0.1, 500);
+        camera.position.set(0, 3.5, kart.group.position.z + 9);
+        camera.lookAt(0, 0.5, kart.group.position.z - 10);
+        camState = { camera, kartId: layout.playerId };
+        camerasRef.current[layout.playerId] = camState;
+      } else {
+        camState.camera.aspect = layout.w / layout.h;
+        camState.camera.updateProjectionMatrix();
+      }
+
+      camState.viewport = {
+        x: layout.x,
+        y: rH - layout.y - layout.h,
+        w: layout.w,
+        h: layout.h,
+      };
     }
   }, [entries, containerSize, resolvedLayoutMode, ready]);
 
-  // Score velocity
+  // ── Score-driven speed changes ─────────────────────────────────
+
   useEffect(() => {
-    if (!ready || !entries) return;
+    if (!ready || !entries || !worldRef.current) return;
     for (const entry of entries) {
-      const p = playersRef.current[entry.playerId];
-      if (!p) continue;
+      const kart = worldRef.current.karts[entry.playerId];
+      if (!kart) continue;
       const now = Date.now();
-      const sd = entry.score - p.lastScore;
-      const td = (now - p.lastScoreTime) / 1000;
+      const sd = entry.score - kart.lastScore;
+      const td = (now - kart.lastScoreTime) / 1000;
       if (sd > 0) {
-        // Speed proportional to check size — small check = gentle acceleration, big check = punch it
-        const velocity = Math.min(sd / Math.max(td, 1), 200); // Cap velocity input
-        p.targetScrollSpeed = ACTIVE_SPEED + velocity * 0.015;
-        p.lastScore = entry.score;
-        p.lastScoreTime = now;
+        const velocity = Math.min(sd / Math.max(td, 1), 200);
+        kart.targetScrollSpeed = ACTIVE_SPEED + velocity * 0.015;
+        kart.lastScore = entry.score;
+        kart.lastScoreTime = now;
       } else if (td > 10) {
-        p.targetScrollSpeed = BASE_SPEED;
+        kart.targetScrollSpeed = BASE_SPEED;
       }
-      p.entry = entry;
+      kart.entry = entry;
     }
   }, [entries, ready]);
 
   // Power-ups
   useEffect(() => {
-    if (!ready || !powerUps?.length) return;
+    if (!ready || !powerUps?.length || !worldRef.current) return;
     for (const pu of powerUps) {
-      const p = playersRef.current[pu.playerId];
-      if (p) { p.boostTimer = 3; p.targetScrollSpeed = BOOST_SPEED; }
+      const kart = worldRef.current.karts[pu.playerId];
+      if (kart) { kart.boostTimer = 3; kart.targetScrollSpeed = BOOST_SPEED; }
     }
   }, [powerUps, ready]);
 
   // Spinouts
   useEffect(() => {
-    if (!ready || !spinouts?.length) return;
+    if (!ready || !spinouts?.length || !worldRef.current) return;
     for (const so of spinouts) {
-      const p = playersRef.current[so.playerId];
-      if (!p) continue;
-      p.spinoutTimer = 2;
-      p.targetScrollSpeed = 0;
-      const start = p.kartGroup.rotation.y;
+      const kart = worldRef.current.karts[so.playerId];
+      if (!kart) continue;
+      kart.spinoutTimer = 2;
+      kart.targetScrollSpeed = 0;
+      const start = kart.group.rotation.y;
       const end = start + Math.PI * 4;
-      const startTime = Date.now();
+      const st = Date.now();
       const spin = () => {
-        const t = Math.min((Date.now() - startTime) / 1000, 1);
-        p.kartGroup.rotation.y = start + (end - start) * (1 - Math.pow(1 - t, 3));
+        const t = Math.min((Date.now() - st) / 1000, 1);
+        kart.group.rotation.y = start + (end - start) * (1 - Math.pow(1 - t, 3));
         if (t < 1) requestAnimationFrame(spin);
       };
       spin();
     }
   }, [spinouts, ready]);
+
+  // Proximity warnings
+  useEffect(() => {
+    if (!entries || entries.length < 2) { setProximityWarnings({}); return; }
+    const lt = lapThreshold || 500;
+    const threshold = lt * 0.05;
+    const warnings = {};
+    for (const entry of entries) {
+      const closest = entries
+        .filter(e => e.playerId !== entry.playerId)
+        .map(e => ({ ...e, diff: Math.abs(e.score - entry.score) }))
+        .sort((a, b) => a.diff - b.diff)[0];
+      if (closest && closest.diff < threshold) {
+        if (closest.score > entry.score) {
+          warnings[entry.playerId] = `⚠️ ${closest.displayName} is RIGHT BEHIND YOU`;
+        } else {
+          warnings[entry.playerId] = `🎯 ${closest.displayName} is within striking distance`;
+        }
+      }
+    }
+    setProximityWarnings(warnings);
+  }, [entries, lapThreshold]);
 
   const getEntry = (pid) => entries?.find(e => e.playerId === pid);
 

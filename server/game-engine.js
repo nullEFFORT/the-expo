@@ -1,7 +1,7 @@
 import {
   getActiveRace, getRaceEntry, joinRace, updateRaceEntry,
   recalculatePositions, insertOrder, getPlayerByToastGuid,
-  createPlayer, touchPlayer,
+  createPlayer, touchPlayer, addCoins, getPlayerDessertOrderCount,
 } from './db.js';
 import { broadcast, broadcastToTVs, sendToPlayer } from './sse.js';
 import config from './config.js';
@@ -243,6 +243,20 @@ export function processOrder(orderData) {
     overtaken,
   };
 
+  // Award achievement coins (before inserting order so dessert count is accurate)
+  const achievementCoins = [];
+  if (orderData.checkTotal >= 200) {
+    addCoins(player.id, 10, 'Big check ($200+)', race.id);
+    achievementCoins.push({ amount: 10, reason: 'Big check!' });
+  }
+  if (orderData.hasDessert) {
+    const priorDesserts = getPlayerDessertOrderCount(player.id, race.id);
+    if (priorDesserts === 0) {
+      addCoins(player.id, 5, 'First dessert of race', race.id);
+      achievementCoins.push({ amount: 5, reason: 'First dessert!' });
+    }
+  }
+
   // Store the order
   insertOrder({
     toastOrderGuid: orderData.toastOrderGuid,
@@ -315,5 +329,6 @@ export function processOrder(orderData) {
     spinouts,
     announcer,
     positionChange,
+    achievementCoins,
   };
 }

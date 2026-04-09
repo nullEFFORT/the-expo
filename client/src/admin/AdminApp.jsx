@@ -32,6 +32,14 @@ export default function AdminApp() {
   const [domain, setDomain] = useState('');
   const [newPin, setNewPin] = useState('');
 
+  // Prize management
+  const [prizes, setPrizes] = useState([]);
+  const [newPrize, setNewPrize] = useState({ name: '', description: '', costCoins: '', imageUrl: '', quantityAvailable: '-1' });
+  const [editingPrize, setEditingPrize] = useState(null); // { id, name, description, costCoins, imageUrl, quantityAvailable }
+
+  // Redemptions
+  const [redemptions, setRedemptions] = useState([]);
+
   const headers = { 'Content-Type': 'application/json', 'X-Admin-Pin': pin };
 
   const flash = (msg) => { setMessage(msg); setTimeout(() => setMessage(''), 3000); };
@@ -57,6 +65,20 @@ export default function AdminApp() {
     } catch {}
   }, [pin]);
 
+  const loadPrizes = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/admin/prizes`, { headers });
+      if (res.ok) setPrizes(await res.json());
+    } catch {}
+  }, [pin]);
+
+  const loadRedemptions = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/admin/redemptions`, { headers });
+      if (res.ok) setRedemptions(await res.json());
+    } catch {}
+  }, [pin]);
+
   useEffect(() => { loadStatus(); const t = setInterval(loadStatus, 10000); return () => clearInterval(t); }, [loadStatus]);
 
   const handleLogin = async () => {
@@ -67,6 +89,8 @@ export default function AdminApp() {
     if (res.ok) {
       setAuthed(true);
       loadConfig();
+      loadPrizes();
+      loadRedemptions();
     } else {
       flashError('Wrong PIN');
     }
@@ -96,6 +120,65 @@ export default function AdminApp() {
     } else {
       const err = await res.json();
       flashError(err.error);
+    }
+  };
+
+  const createPrize = async () => {
+    if (!newPrize.name.trim()) { flashError('Prize name required'); return; }
+    if (!newPrize.costCoins || isNaN(Number(newPrize.costCoins))) { flashError('Valid coin cost required'); return; }
+    const body = {
+      name: newPrize.name.trim(),
+      description: newPrize.description.trim(),
+      costCoins: parseInt(newPrize.costCoins),
+      imageUrl: newPrize.imageUrl.trim() || null,
+      quantityAvailable: parseInt(newPrize.quantityAvailable) || -1,
+    };
+    const res = await fetch(`${API}/admin/prizes`, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (res.ok) {
+      flash('Prize created!');
+      setNewPrize({ name: '', description: '', costCoins: '', imageUrl: '', quantityAvailable: '-1' });
+      loadPrizes();
+    } else {
+      flashError('Failed to create prize');
+    }
+  };
+
+  const saveEditPrize = async () => {
+    if (!editingPrize) return;
+    const body = {
+      name: editingPrize.name,
+      description: editingPrize.description,
+      costCoins: parseInt(editingPrize.costCoins),
+      imageUrl: editingPrize.imageUrl || null,
+      quantityAvailable: parseInt(editingPrize.quantityAvailable),
+    };
+    const res = await fetch(`${API}/admin/prizes/${editingPrize.id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
+    if (res.ok) {
+      flash('Prize updated!');
+      setEditingPrize(null);
+      loadPrizes();
+    } else {
+      flashError('Failed to update prize');
+    }
+  };
+
+  const deletePrize = async (id) => {
+    const res = await fetch(`${API}/admin/prizes/${id}`, { method: 'DELETE', headers });
+    if (res.ok) {
+      flash('Prize removed');
+      loadPrizes();
+    } else {
+      flashError('Failed to delete prize');
+    }
+  };
+
+  const fulfillRedemption = async (id) => {
+    const res = await fetch(`${API}/admin/redemptions/${id}/fulfill`, { method: 'POST', headers });
+    if (res.ok) {
+      flash('Redemption fulfilled!');
+      loadRedemptions();
+    } else {
+      flashError('Failed to fulfill redemption');
     }
   };
 
@@ -238,9 +321,100 @@ export default function AdminApp() {
         <input type="password" value={newPin} onChange={e => setNewPin(e.target.value)} placeholder="New PIN" style={styles.input} />
       </Section>
 
-      <button onClick={saveConfig} style={{ ...styles.btnPrimary, marginTop: '20px', marginBottom: '40px' }}>
+      <button onClick={saveConfig} style={{ ...styles.btnPrimary, marginTop: '20px', marginBottom: '8px' }}>
         💾 SAVE ALL SETTINGS
       </button>
+
+      {/* Prize Management */}
+      <Section title="PRIZE MANAGEMENT">
+        <label style={styles.label}>CREATE NEW PRIZE</label>
+        <input value={newPrize.name} onChange={e => setNewPrize(p => ({ ...p, name: e.target.value }))}
+          placeholder="Prize name" style={styles.input} />
+        <input value={newPrize.description} onChange={e => setNewPrize(p => ({ ...p, description: e.target.value }))}
+          placeholder="Description" style={styles.input} />
+        <input type="number" value={newPrize.costCoins} onChange={e => setNewPrize(p => ({ ...p, costCoins: e.target.value }))}
+          placeholder="Cost in coins" style={styles.input} />
+        <input value={newPrize.imageUrl} onChange={e => setNewPrize(p => ({ ...p, imageUrl: e.target.value }))}
+          placeholder="Image URL (optional)" style={styles.input} />
+        <input type="number" value={newPrize.quantityAvailable} onChange={e => setNewPrize(p => ({ ...p, quantityAvailable: e.target.value }))}
+          placeholder="Quantity (-1 = unlimited)" style={styles.input} />
+        <button onClick={createPrize} style={{ ...styles.btnPrimary, marginBottom: '16px' }}>+ ADD PRIZE</button>
+
+        {prizes.length === 0 ? (
+          <div style={{ color: '#555', fontSize: '12px', fontFamily: '"Courier New", monospace', textAlign: 'center', padding: '8px' }}>
+            No prizes yet
+          </div>
+        ) : prizes.map(prize =>
+          editingPrize?.id === prize.id ? (
+            <div key={prize.id} style={styles.prizeCard}>
+              <input value={editingPrize.name} onChange={e => setEditingPrize(p => ({ ...p, name: e.target.value }))} style={styles.input} />
+              <input value={editingPrize.description} onChange={e => setEditingPrize(p => ({ ...p, description: e.target.value }))} style={styles.input} />
+              <input type="number" value={editingPrize.costCoins} onChange={e => setEditingPrize(p => ({ ...p, costCoins: e.target.value }))} style={styles.input} />
+              <input value={editingPrize.imageUrl || ''} onChange={e => setEditingPrize(p => ({ ...p, imageUrl: e.target.value }))}
+                placeholder="Image URL" style={styles.input} />
+              <input type="number" value={editingPrize.quantityAvailable} onChange={e => setEditingPrize(p => ({ ...p, quantityAvailable: e.target.value }))} style={styles.input} />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button onClick={saveEditPrize} style={{ ...styles.btnSmall, flex: 1, background: '#2a6', borderColor: '#4d8' }}>SAVE</button>
+                <button onClick={() => setEditingPrize(null)} style={{ ...styles.btnSmall, flex: 1 }}>CANCEL</button>
+              </div>
+            </div>
+          ) : (
+            <div key={prize.id} style={styles.prizeCard}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ color: '#fff', fontSize: '14px', fontWeight: 'bold', fontFamily: '"Courier New", monospace' }}>
+                    {prize.name}
+                    <span style={{ marginLeft: '8px', fontSize: '10px', color: prize.active ? '#4a8' : '#666', letterSpacing: '1px' }}>
+                      [{prize.active ? 'ACTIVE' : 'INACTIVE'}]
+                    </span>
+                  </div>
+                  {prize.description && (
+                    <div style={{ color: '#888', fontSize: '12px', fontFamily: '"Courier New", monospace', marginTop: '2px' }}>{prize.description}</div>
+                  )}
+                  <div style={{ color: '#e94560', fontSize: '12px', fontFamily: '"Courier New", monospace', marginTop: '4px' }}>
+                    {prize.costCoins} coins · {prize.quantityAvailable === -1 ? 'unlimited' : `qty: ${prize.quantityAvailable}`}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', marginLeft: '8px', flexShrink: 0 }}>
+                  <button onClick={() => setEditingPrize({ ...prize })} style={styles.btnSmall}>EDIT</button>
+                  <button onClick={() => deletePrize(prize.id)} style={{ ...styles.btnSmall, background: '#3a1a1a', borderColor: '#c44', color: '#f88' }}>DEL</button>
+                </div>
+              </div>
+            </div>
+          )
+        )}
+      </Section>
+
+      {/* Pending Redemptions */}
+      <Section title="PENDING REDEMPTIONS">
+        <button onClick={loadRedemptions} style={{ ...styles.btnSmall, marginBottom: '12px', width: '100%' }}>↻ REFRESH</button>
+        {redemptions.length === 0 ? (
+          <div style={{ color: '#555', fontSize: '12px', fontFamily: '"Courier New", monospace', textAlign: 'center', padding: '8px' }}>
+            No pending redemptions
+          </div>
+        ) : redemptions.map(r => (
+          <div key={r.id} style={styles.prizeCard}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ color: '#fff', fontSize: '13px', fontWeight: 'bold', fontFamily: '"Courier New", monospace' }}>
+                  {r.playerName}
+                </div>
+                <div style={{ color: '#e94560', fontSize: '12px', fontFamily: '"Courier New", monospace', marginTop: '2px' }}>
+                  {r.prizeName} · {r.coinsSpent} coins
+                </div>
+                <div style={{ color: '#555', fontSize: '11px', fontFamily: '"Courier New", monospace', marginTop: '2px' }}>
+                  {r.redeemedAt ? new Date(r.redeemedAt).toLocaleString() : ''}
+                </div>
+              </div>
+              <button onClick={() => fulfillRedemption(r.id)} style={{ ...styles.btnSmall, background: '#2a6', borderColor: '#4d8', color: '#fff', marginLeft: '8px', flexShrink: 0 }}>
+                ✓ FULFILL
+              </button>
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <div style={{ marginBottom: '40px' }} />
     </div>
   );
 }
@@ -333,5 +507,14 @@ const styles = {
   code: {
     display: 'block', color: '#4a8', fontSize: '11px', wordBreak: 'break-all',
     marginTop: '4px', fontFamily: '"Courier New", monospace',
+  },
+  prizeCard: {
+    background: '#0d0d1a', border: '1px solid #222', padding: '12px',
+    marginBottom: '8px',
+  },
+  btnSmall: {
+    padding: '6px 12px', background: '#1a1a2e', border: '2px solid #333',
+    color: '#aaa', fontSize: '11px', fontWeight: 'bold',
+    fontFamily: '"Courier New", monospace', letterSpacing: '1px', cursor: 'pointer',
   },
 };
