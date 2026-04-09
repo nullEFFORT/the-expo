@@ -101,7 +101,7 @@ initDb();
 function checkBossRaidAutoLaunch() {
   try {
     const localTime = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Chicago',
+      timeZone: process.env.TZ || 'America/Chicago',
       hour: 'numeric',
       minute: 'numeric',
       hour12: false,
