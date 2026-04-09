@@ -8,11 +8,18 @@ import {
   createPrize, getActivePrizes, getAllPrizes, updatePrize, deletePrize,
   getAllRedemptions, fulfillRedemption,
   upsertToastEmployee, getAllEmployeesWithClaimStatus, clearAllVotes,
+  getVoteCounts,
 } from '../db.js';
-import { toastFetch } from '../toast-auth.js';
+import { toastFetch, getToastToken } from '../toast-auth.js';
 import { broadcast, getClientStats } from '../sse.js';
 import config from '../config.js';
 import logger from '../logger.js';
+import {
+  startRun as bossRaidStart,
+  isActive as bossRaidIsActive,
+  getRunState,
+  getRunHistory,
+} from '../games/boss-raid/engine.js';
 
 const router = Router();
 
@@ -54,6 +61,9 @@ router.get('/admin/status', (req, res) => {
   const race = getActiveRace();
   const clients = getClientStats();
   const entries = race ? getRaceEntries(race.id) : [];
+  const bossRaidActive = bossRaidIsActive();
+  const bossRaidState = bossRaidActive ? getRunState() : null;
+  const votes = getVoteCounts();
 
   res.json({
     hasActiveRace: !!race,
@@ -64,8 +74,18 @@ router.get('/admin/status', (req, res) => {
       startedAt: race.started_at,
       playerCount: entries.length,
     } : null,
+    bossRaidActive,
+    bossRaid: bossRaidState ? {
+      questName: bossRaidState.questName,
+      currentArea: bossRaidState.currentArea,
+      areaName: bossRaidState.areaName,
+      progressPercent: bossRaidState.progressPercent,
+      heroCount: Object.keys(bossRaidState.heroes || {}).length,
+      outcome: bossRaidState.outcome || null,
+    } : null,
     clients,
     playerCount: getAllPlayers().length,
+    votes,
   });
 });
 
@@ -274,9 +294,13 @@ router.post('/admin/employees/sync', requirePin, async (req, res) => {
     const employees = Array.isArray(employeesData) ? employeesData : [];
     let count = 0;
 
+    let skipped = 0;
     for (const emp of employees) {
       const guid = emp.guid;
       if (!guid) continue;
+
+      // Skip deleted/inactive employees
+      if (emp.deleted) { skipped++; continue; }
 
       // Resolve job titles from jobReferences
       const jobRefs = emp.jobReferences || [];
@@ -291,15 +315,15 @@ router.post('/admin/employees/sync', requirePin, async (req, res) => {
         firstName: emp.firstName || '',
         lastName: emp.lastName || '',
         email: emp.email || null,
-        deleted: !!emp.deleted,
+        deleted: false,
         jobTitles,
         isBoh: bohCheck,
       });
       count++;
     }
 
-    logger.info(`[Admin] Employee sync: ${count} employees synced`);
-    res.json({ count, lastSynced: new Date().toISOString() });
+    logger.info(`[Admin] Employee sync: ${count} active employees synced, ${skipped} deleted skipped`);
+    res.json({ count, skipped, lastSynced: new Date().toISOString() });
   } catch (err) {
     logger.error(`[Admin] Employee sync error: ${err.message}`);
     res.status(500).json({ error: 'Sync failed' });
@@ -310,6 +334,131 @@ router.post('/admin/employees/sync', requirePin, async (req, res) => {
 router.get('/admin/employees', requirePin, (req, res) => {
   const employees = getAllEmployeesWithClaimStatus();
   res.json({ employees });
+});
+
+// ── Unified history ───────────────────────────────────────────────────────
+
+router.get('/admin/history', requirePin, (req, res) => {
+  const races = getRaceHistory(50).map(r => ({
+    type: 'race',
+    id: r.id,
+    name: r.name,
+    subtype: r.race_type,
+    outcome: r.status,
+    startedAt: r.started_at,
+    endedAt: r.finished_at,
+    playerCount: r.player_count,
+    durationMin: r.finished_at && r.started_at
+      ? Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 60000)
+      : null,
+  }));
+
+  const raids = getRunHistory(50).map(r => ({
+    type: 'boss_raid',
+    id: r.id,
+    name: r.quest_id,
+    subtype: r.quest_id,
+    outcome: r.outcome,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    playerCount: r.hero_count,
+    finalArea: r.final_area,
+    totalDamage: r.total_damage,
+    durationMin: r.ended_at && r.started_at
+      ? Math.round((new Date(r.ended_at) - new Date(r.started_at)) / 60000)
+      : null,
+  }));
+
+  const merged = [...races, ...raids].sort(
+    (a, b) => new Date(b.startedAt) - new Date(a.startedAt)
+  ).slice(0, 50);
+
+  res.json({ history: merged });
+});
+
+// ── Launch winner ─────────────────────────────────────────────────────────
+
+router.post('/admin/launch-winner', requirePin, (req, res) => {
+  const { name, raceType, questId, lapThreshold, layoutMode, gameOverride } = req.body || {};
+
+  // Admin override takes precedence; fall back to top vote; no default assumed
+  let gameType = gameOverride || null;
+  if (!gameType) {
+    const votes = getVoteCounts().sort((a, b) => b.count - a.count);
+    gameType = votes[0]?.gameId || null;
+  }
+  if (!gameType) {
+    return res.status(400).json({ error: 'No game selected and no votes cast' });
+  }
+
+  if (gameType === 'boss_raid') {
+    if (bossRaidIsActive()) {
+      return res.status(409).json({ error: 'Boss Raid already active' });
+    }
+    if (getActiveRace()) {
+      return res.status(409).json({ error: 'A race is already active' });
+    }
+    try {
+      const run = bossRaidStart(questId || null, {});
+      clearAllVotes();
+      logger.info(`[Admin] Boss Raid launched via launch-winner (quest: ${questId || 'random'})`);
+      res.json({ ok: true, gameType: 'boss_raid', runId: run?.id });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  } else {
+    // Default: Shake N Bake
+    if (getActiveRace()) {
+      return res.status(409).json({ error: 'A race is already active' });
+    }
+    const cfg = loadAdminConfig();
+    const raceName = name || `${new Date().toLocaleDateString('en-US', { weekday: 'short' })} Shift`;
+    const joinToken = crypto.randomUUID();
+    const raceConfig = {
+      lapThreshold: lapThreshold || cfg.defaultLapThreshold || 200,
+      layoutMode: layoutMode || 'hero_grid',
+    };
+    const race = createRace({
+      name: raceName,
+      raceType: raceType || 'total_revenue',
+      joinToken,
+      config: raceConfig,
+    });
+    clearAllVotes();
+    broadcast('race_started', { race: { ...race, config: raceConfig }, joinToken });
+    logger.info(`[Admin] Shake N Bake launched via launch-winner: "${raceName}"`);
+    res.json({ ok: true, gameType: 'shake_n_bake', race, joinToken });
+  }
+});
+
+// ── Player leaderboard ────────────────────────────────────────────────────
+
+router.get('/admin/players/leaderboard', requirePin, (req, res) => {
+  const players = getAllPlayers()
+    .map(p => ({
+      id: p.id,
+      displayName: p.display_name,
+      alias: p.alias,
+      coins: p.coins || 0,
+      profileComplete: !!p.profile_complete,
+    }))
+    .sort((a, b) => b.coins - a.coins);
+  res.json({ players });
+});
+
+// ── Toast API health check ────────────────────────────────────────────────
+
+router.get('/admin/toast/health', requirePin, async (req, res) => {
+  try {
+    const token = await getToastToken();
+    if (token) {
+      res.json({ ok: true, message: 'Toast API connected', tokenPreview: token.slice(0, 8) + '...' });
+    } else {
+      res.json({ ok: false, message: 'No token returned — check Client ID and Secret' });
+    }
+  } catch (err) {
+    res.json({ ok: false, message: err.message });
+  }
 });
 
 export default router;
