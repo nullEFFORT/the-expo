@@ -3,29 +3,9 @@ services:
     build: .
     container_name: the-expo
     restart: unless-stopped
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp
-    environment:
-      - PORT=3005
-      - NODE_ENV=production
-      - TOAST_RESTAURANT_GUID=d71a5a30-bec9-4152-ace3-394cbb79a227
+    env_file:
+      - .env
+    ports:
+      - "${PORT:-3005}:${PORT:-3005}"
     volumes:
-      - /mnt/user/appdata/home_chad/secrets:/secrets:ro
-      - /mnt/user/appdata/the-expo/data:/app/data
-    networks:
-      br0:
-        ipv4_address: 192.168.1.40
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-          cpus: '0.5'
-
-networks:
-  br0:
-    external: true
+      - ./data:/app/data
