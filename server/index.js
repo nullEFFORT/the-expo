@@ -14,6 +14,7 @@ import webhookRouter from './routes/webhook.js';
 import racesRouter from './routes/races.js';
 import playersRouter from './routes/players.js';
 import trashtalkRouter from './routes/trashtalk.js';
+import adminRouter from './routes/admin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,10 +25,8 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
-// CORS
-const corsOptions = config.nodeEnv === 'production'
-  ? { origin: `https://${config.domain}`, optionsSuccessStatus: 200 }
-  : { origin: true };
+// CORS — permissive for now, tighten when behind SWAG
+const corsOptions = { origin: true, optionsSuccessStatus: 200 };
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
@@ -45,6 +44,7 @@ app.use('/api', webhookRouter);
 app.use('/api', racesRouter);
 app.use('/api', playersRouter);
 app.use('/api', trashtalkRouter);
+app.use('/api', adminRouter);
 
 // Health check
 app.get('/health', (req, res) => {
@@ -78,6 +78,6 @@ process.on('unhandledRejection', (err) => {
 initDb();
 
 app.listen(config.port, '0.0.0.0', () => {
-  logger.info(`Shake N Bake running on http://0.0.0.0:${config.port}`);
+  logger.info(`The Expo running on http://0.0.0.0:${config.port}`);
   logger.info(`Environment: ${config.nodeEnv}`);
 });

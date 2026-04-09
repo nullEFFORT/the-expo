@@ -114,7 +114,10 @@ router.get('/races/qr', async (req, res) => {
     return res.status(404).json({ error: 'No active race' });
   }
 
-  const url = `https://${config.domain}/join/${race.join_token}`;
+  // Use request host header so QR works on LAN IP during testing
+  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  const host = req.headers.host || `${config.domain}:${config.port}`;
+  const url = `${protocol}://${host}/join/${race.join_token}`;
 
   try {
     const qrDataUrl = await QRCode.toDataURL(url, {

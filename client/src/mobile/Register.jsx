@@ -74,7 +74,7 @@ export default function Register() {
         textAlign: 'center',
         marginBottom: '8px',
       }}>
-        SHAKE N BAKE
+        THE EXPO
       </div>
       <div style={{
         color: '#888',

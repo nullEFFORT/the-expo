@@ -23,7 +23,7 @@ export default function MobileApp() {
         alignItems: 'center',
       }}>
         <div className="pixel-text" style={{ color: '#e94560', fontSize: '16px' }}>
-          SHAKE N BAKE
+          THE EXPO
         </div>
         {player && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

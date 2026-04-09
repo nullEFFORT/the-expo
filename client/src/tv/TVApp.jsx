@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import useSSE from '../hooks/useSSE.js';
 import { api } from '../utils/api.js';
-import RaceCanvas from './RaceCanvas.jsx';
-import Leaderboard from './Leaderboard.jsx';
-import AnnouncerBar from './AnnouncerBar.jsx';
+import SplitScreenGame from '../games/shake-n-bake/SplitScreenGame.jsx';
+import AnnouncerBar from '../games/shake-n-bake/AnnouncerBar.jsx';
+
+const WINNER_DISPLAY_TIME = 15000;
 
 export default function TVApp() {
   const [race, setRace] = useState(null);
@@ -13,9 +14,10 @@ export default function TVApp() {
   const [powerUps, setPowerUps] = useState([]);
   const [spinouts, setSpinouts] = useState([]);
   const [qrData, setQrData] = useState(null);
+  const [winnerScreen, setWinnerScreen] = useState(null);
+  const pollRef = useRef(null);
 
-  // Load initial state
-  useEffect(() => {
+  const loadRace = useCallback(() => {
     api.getCurrentRace().then(data => {
       if (data.race) {
         setRace(data.race);
@@ -25,7 +27,12 @@ export default function TVApp() {
     }).catch(console.error);
   }, []);
 
-  // Load QR code when race changes
+  useEffect(() => {
+    loadRace();
+    pollRef.current = setInterval(loadRace, 10000);
+    return () => clearInterval(pollRef.current);
+  }, [loadRace]);
+
   useEffect(() => {
     if (!race) return;
     api.getRaceQR().then(setQrData).catch(console.error);
@@ -39,7 +46,6 @@ export default function TVApp() {
 
   const onPowerUp = useCallback((data) => {
     setPowerUps(prev => [...prev, data]);
-    // Clear after animation
     setTimeout(() => setPowerUps(prev => prev.slice(1)), 2000);
   }, []);
 
@@ -53,40 +59,91 @@ export default function TVApp() {
   }, []);
 
   const onTrashTalk = useCallback((data) => {
-    const line = `💬 ${data.fromName} → ${data.toName}: "${data.message}"`;
-    setAnnouncements([line]);
+    setAnnouncements([`💬 ${data.fromName} → ${data.toName}: "${data.message}"`]);
   }, []);
 
   const onRaceStarted = useCallback((data) => {
+    setWinnerScreen(null);
     setRace(data.race);
     setEntries([]);
+    setQrData(null);
     setAnnouncements(['🏁 NEW RACE: ' + data.race.name + ' — SCAN QR TO JOIN!']);
   }, []);
 
   const onRaceFinished = useCallback((data) => {
-    const winner = data.results[0];
-    setAnnouncements([
-      `🏆 RACE OVER! ${winner?.playerName || 'Unknown'} WINS!`,
-      ...data.results.slice(0, 3).map((r, i) => `${['🥇','🥈','🥉'][i]} P${r.position}: ${r.playerName} — ${r.score.toFixed(0)}`),
-    ]);
-    setRace(null);
-  }, []);
+    setWinnerScreen({ results: data.results || [], raceName: race?.name || 'Race' });
+    setAnnouncements([`🏆 RACE OVER! ${data.results?.[0]?.playerName || 'Unknown'} WINS!`]);
+    setTimeout(() => {
+      setWinnerScreen(null);
+      setRace(null);
+      setEntries([]);
+      setQrData(null);
+      loadRace();
+    }, WINNER_DISPLAY_TIME);
+  }, [race, loadRace]);
 
   const onPlayerJoined = useCallback((data) => {
     setAnnouncements([`🚗 ${data.displayName} has entered the race!`]);
-  }, []);
+    loadRace();
+  }, [loadRace]);
 
   useSSE('tv', null, {
-    onRaceUpdate,
-    onPowerUp,
-    onSpinout,
-    onAnnouncer,
-    onTrashTalk,
-    onRaceStarted,
-    onRaceFinished,
-    onPlayerJoined,
+    onRaceUpdate, onPowerUp, onSpinout, onAnnouncer,
+    onTrashTalk, onRaceStarted, onRaceFinished, onPlayerJoined,
   });
 
+  // ── Winner Screen ─────────────────────────────────────────────────
+  if (winnerScreen) {
+    const { results, raceName } = winnerScreen;
+    return (
+      <div className="scanlines" style={{
+        width: '100%', height: '100%',
+        display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        background: '#0d0d1a',
+      }}>
+        <div className="pixel-text glow" style={{
+          color: '#ffd700', fontSize: '52px', marginBottom: '10px',
+          animation: 'pulse 1s ease-in-out infinite',
+        }}>
+          🏆 RACE OVER 🏆
+        </div>
+        <div style={{ color: '#888', fontSize: '16px', marginBottom: '40px', fontFamily: '"Courier New", monospace' }}>
+          {raceName}
+        </div>
+        {results.slice(0, 5).map((r, idx) => {
+          const medals = ['🥇', '🥈', '🥉'];
+          const colors = ['#ffd700', '#c0c0c0', '#cd7f32', '#888', '#666'];
+          const sizes = ['42px', '34px', '28px', '22px', '20px'];
+          return (
+            <div key={idx} style={{
+              display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '16px',
+              animation: `slideIn 0.5s ease-out ${idx * 0.2}s both`,
+            }}>
+              <span style={{ fontSize: sizes[idx], minWidth: '50px', textAlign: 'center' }}>
+                {medals[idx] || `P${r.position}`}
+              </span>
+              <span style={{ color: colors[idx], fontSize: sizes[idx], fontFamily: '"Courier New", monospace', fontWeight: 'bold' }}>
+                {r.playerName}
+              </span>
+              <span style={{ color: '#e94560', fontSize: '20px', fontFamily: '"Courier New", monospace' }}>
+                {r.score?.toFixed?.(0) || r.score}
+              </span>
+            </div>
+          );
+        })}
+        <div style={{ color: '#444', fontSize: '13px', marginTop: '40px', fontFamily: '"Courier New", monospace' }}>
+          Next race starting soon...
+        </div>
+        <style>{`
+          @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+          @keyframes slideIn { from { transform: translateX(-40px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        `}</style>
+      </div>
+    );
+  }
+
+  // ── Idle Screen ───────────────────────────────────────────────────
   if (!race) {
     return (
       <div className="scanlines" style={{
@@ -95,11 +152,11 @@ export default function TVApp() {
         alignItems: 'center', justifyContent: 'center',
         background: '#0d0d1a',
       }}>
-        <div className="pixel-text glow" style={{ color: '#e94560', fontSize: '48px', marginBottom: '20px' }}>
-          SHAKE N BAKE
+        <div className="pixel-text glow" style={{ color: '#e94560', fontSize: '52px', marginBottom: '20px' }}>
+          THE EXPO
         </div>
-        <div style={{ color: '#888', fontSize: '18px', fontFamily: '"Courier New", monospace' }}>
-          "If you ain't first, you're last."
+        <div style={{ color: '#888', fontSize: '20px', fontFamily: '"Courier New", monospace' }}>
+          Ready to compete.
         </div>
         <div style={{ color: '#555', fontSize: '14px', marginTop: '30px', fontFamily: '"Courier New", monospace' }}>
           Waiting for race to start...
@@ -108,53 +165,41 @@ export default function TVApp() {
     );
   }
 
+  // ── Active Race — Split Screen ────────────────────────────────────
   return (
     <div className="scanlines" style={{
-      width: '100%',
-      height: '100%',
-      display: 'flex',
-      flexDirection: 'column',
+      width: '100%', height: '100%',
+      display: 'flex', flexDirection: 'column',
       background: '#0d0d1a',
     }}>
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <div style={{ flex: 1, position: 'relative' }}>
-          <RaceCanvas
-            entries={entries}
-            lapThreshold={lapThreshold}
-            powerUps={powerUps}
-            spinouts={spinouts}
-          />
-
-          {/* QR Code overlay in bottom-left */}
-          {qrData && (
-            <div style={{
-              position: 'absolute',
-              bottom: '10px',
-              left: '10px',
-              background: 'rgba(0,0,0,0.8)',
-              padding: '8px',
-              borderRadius: '4px',
-              border: '2px solid #e94560',
-            }}>
-              <img src={qrData.qrDataUrl} alt="Join QR" style={{ width: '120px', height: '120px' }} />
-              <div style={{
-                color: '#e94560',
-                fontSize: '10px',
-                textAlign: 'center',
-                fontFamily: '"Courier New", monospace',
-                marginTop: '4px',
-              }}>
-                SCAN TO RACE
-              </div>
-            </div>
-          )}
-        </div>
-
-        <Leaderboard
+      {/* Split screen game area */}
+      <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+        <SplitScreenGame
           entries={entries}
-          raceName={race.name}
-          raceType={race.race_type}
+          lapThreshold={lapThreshold}
+          powerUps={powerUps}
+          spinouts={spinouts}
+          race={race}
+          layoutMode={race?.config?.layoutMode || 'hero_grid'}
         />
+
+        {/* QR Code overlay */}
+        {qrData && (
+          <div style={{
+            position: 'absolute', bottom: '10px', right: '10px',
+            background: 'rgba(0,0,0,0.85)', padding: '8px',
+            borderRadius: '4px', border: '2px solid #e94560', zIndex: 300,
+          }}>
+            <img src={qrData.qrDataUrl} alt="Join QR" style={{ width: '100px', height: '100px' }} />
+            <div style={{
+              color: '#e94560', fontSize: '9px', textAlign: 'center',
+              fontFamily: '"Courier New", monospace', fontWeight: 'bold',
+              marginTop: '3px', letterSpacing: '2px',
+            }}>
+              SCAN TO RACE
+            </div>
+          </div>
+        )}
       </div>
 
       <AnnouncerBar messages={announcements} />

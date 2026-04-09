@@ -1,7 +1,7 @@
 services:
-  shake-n-bake:
+  the-expo:
     build: .
-    container_name: shake-n-bake
+    container_name: the-expo
     restart: unless-stopped
     cap_drop:
       - ALL
@@ -16,9 +16,10 @@ services:
       - TOAST_RESTAURANT_GUID=d71a5a30-bec9-4152-ace3-394cbb79a227
     volumes:
       - /mnt/user/appdata/home_chad/secrets:/secrets:ro
-      - /mnt/user/appdata/shake-n-bake/data:/app/data
+      - /mnt/user/appdata/the-expo/data:/app/data
     networks:
-      - proxynet
+      br0:
+        ipv4_address: 192.168.1.40
     deploy:
       resources:
         limits:
@@ -26,5 +27,5 @@ services:
           cpus: '0.5'
 
 networks:
-  proxynet:
+  br0:
     external: true

@@ -20,7 +20,7 @@ const config = {
   webhookSecret: readSecret('toast_webhook_secret'),
   // Game defaults
   defaultLapThreshold: 200, // dollars per lap
-  domain: process.env.DOMAIN || 'shakenbake.0effort.io',
+  domain: process.env.DOMAIN || 'expo.0effort.io',
 };
 
 export default config;

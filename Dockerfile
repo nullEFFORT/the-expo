@@ -8,15 +8,21 @@ COPY client/ ./
 RUN npm run build
 
 # Stage 2: Production server
-FROM node:20-alpine
+# node:20-slim (Debian/glibc) instead of alpine — better-sqlite3 native module
+# fails on Unraid kernel 6.12 with musl (fcntl64 symbol not found)
+FROM node:20-slim
 
 WORKDIR /app
 
-# Install build deps for better-sqlite3 native module, compile, then remove in same layer
+# Install build deps for better-sqlite3 native module
 COPY server/package*.json ./
-RUN apk add --no-cache --virtual .build-deps python3 make g++ && \
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 make g++ && \
     npm ci --only=production && \
-    apk del .build-deps
+    npm rebuild better-sqlite3 && \
+    apt-get purge -y python3 make g++ && \
+    apt-get autoremove -y && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy server code
 COPY server/ ./

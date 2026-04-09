@@ -5,3 +5,5 @@ dist/
 *.db
 *.db-wal
 *.db-shm
+# 3D models — too large for git, store locally
+client/public/models/

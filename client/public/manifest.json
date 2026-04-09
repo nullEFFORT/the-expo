@@ -1,7 +1,7 @@
 {
-  "name": "Shake N Bake",
-  "short_name": "ShakeNBake",
-  "description": "Real-time restaurant sales racing game",
+  "name": "The Expo",
+  "short_name": "The Expo",
+  "description": "Restaurant gamification platform",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#1a1a2e",
