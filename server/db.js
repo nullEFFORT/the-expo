@@ -1,0 +1,297 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
+import logger from './logger.js';
+
+const DATA_DIR = process.env.DATA_DIR || './data';
+const DB_PATH = path.join(DATA_DIR, 'shake-n-bake.db');
+
+let db = null;
+
+export function initDb() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  db = new Database(DB_PATH);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS players (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      toast_employee_guid TEXT UNIQUE,
+      display_name TEXT NOT NULL,
+      vehicle_type TEXT NOT NULL DEFAULT 'shopping_cart',
+      color_scheme TEXT NOT NULL DEFAULT '#ff0000',
+      created_at TEXT DEFAULT (datetime('now')),
+      last_seen_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS races (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      race_type TEXT NOT NULL DEFAULT 'total_revenue',
+      status TEXT NOT NULL DEFAULT 'active',
+      join_token TEXT NOT NULL UNIQUE,
+      started_at TEXT DEFAULT (datetime('now')),
+      finished_at TEXT,
+      config TEXT DEFAULT '{}'
+    );
+
+    CREATE TABLE IF NOT EXISTS race_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      race_id INTEGER NOT NULL REFERENCES races(id) ON DELETE CASCADE,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      score REAL NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0,
+      laps INTEGER NOT NULL DEFAULT 0,
+      power_ups INTEGER NOT NULL DEFAULT 0,
+      spinouts INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(race_id, player_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      toast_order_guid TEXT UNIQUE,
+      toast_employee_guid TEXT,
+      player_id INTEGER REFERENCES players(id),
+      race_id INTEGER REFERENCES races(id),
+      check_total REAL DEFAULT 0,
+      item_count INTEGER DEFAULT 0,
+      items_json TEXT DEFAULT '[]',
+      has_dessert INTEGER DEFAULT 0,
+      has_void INTEGER DEFAULT 0,
+      has_comp INTEGER DEFAULT 0,
+      revenue_center TEXT,
+      received_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS trash_talk (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_player_id INTEGER NOT NULL REFERENCES players(id),
+      to_player_id INTEGER REFERENCES players(id),
+      message TEXT NOT NULL,
+      race_id INTEGER REFERENCES races(id),
+      sent_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS race_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      race_id INTEGER NOT NULL REFERENCES races(id) ON DELETE CASCADE,
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      final_position INTEGER NOT NULL,
+      final_score REAL NOT NULL,
+      prize TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_orders_race ON orders(race_id);
+    CREATE INDEX IF NOT EXISTS idx_orders_player ON orders(player_id);
+    CREATE INDEX IF NOT EXISTS idx_race_entries_race ON race_entries(race_id);
+    CREATE INDEX IF NOT EXISTS idx_trash_talk_race ON trash_talk(race_id);
+  `);
+
+  logger.info(`Database initialized at ${DB_PATH}`);
+}
+
+// ── Players ──────────────────────────────────────────────────────────
+
+const stmts = {};
+
+function prepare(key, sql) {
+  if (!stmts[key]) stmts[key] = db.prepare(sql);
+  return stmts[key];
+}
+
+export function createPlayer({ toastEmployeeGuid, displayName, vehicleType, colorScheme }) {
+  const stmt = prepare('createPlayer', `
+    INSERT INTO players (toast_employee_guid, display_name, vehicle_type, color_scheme)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(toast_employee_guid) DO UPDATE SET
+      display_name = excluded.display_name,
+      vehicle_type = excluded.vehicle_type,
+      color_scheme = excluded.color_scheme,
+      last_seen_at = datetime('now')
+  `);
+  stmt.run(toastEmployeeGuid, displayName, vehicleType || 'shopping_cart', colorScheme || '#ff0000');
+  return getPlayerByToastGuid(toastEmployeeGuid);
+}
+
+export function getPlayer(id) {
+  return prepare('getPlayer', 'SELECT * FROM players WHERE id = ?').get(id);
+}
+
+export function getPlayerByToastGuid(guid) {
+  return prepare('getPlayerByGuid', 'SELECT * FROM players WHERE toast_employee_guid = ?').get(guid);
+}
+
+export function getAllPlayers() {
+  return prepare('getAllPlayers', 'SELECT * FROM players ORDER BY display_name').all();
+}
+
+export function touchPlayer(id) {
+  prepare('touchPlayer', "UPDATE players SET last_seen_at = datetime('now') WHERE id = ?").run(id);
+}
+
+// ── Races ────────────────────────────────────────────────────────────
+
+export function createRace({ name, raceType, joinToken, config }) {
+  // Finish any active races first
+  prepare('finishActiveRaces', `
+    UPDATE races SET status = 'finished', finished_at = datetime('now')
+    WHERE status = 'active'
+  `).run();
+
+  const stmt = prepare('createRace', `
+    INSERT INTO races (name, race_type, join_token, config)
+    VALUES (?, ?, ?, ?)
+  `);
+  const result = stmt.run(name, raceType || 'total_revenue', joinToken, JSON.stringify(config || {}));
+  return getRace(result.lastInsertRowid);
+}
+
+export function getRace(id) {
+  return prepare('getRace', 'SELECT * FROM races WHERE id = ?').get(id);
+}
+
+export function getActiveRace() {
+  return prepare('getActiveRace', "SELECT * FROM races WHERE status = 'active' ORDER BY id DESC LIMIT 1").get();
+}
+
+export function finishRace(id) {
+  prepare('finishRace', `
+    UPDATE races SET status = 'finished', finished_at = datetime('now') WHERE id = ?
+  `).run(id);
+
+  // Snapshot results
+  const entries = getRaceEntries(id);
+  const insertResult = prepare('insertResult', `
+    INSERT INTO race_results (race_id, player_id, final_position, final_score)
+    VALUES (?, ?, ?, ?)
+  `);
+  for (const entry of entries) {
+    insertResult.run(id, entry.player_id, entry.position, entry.score);
+  }
+
+  return getRace(id);
+}
+
+export function getRaceHistory(limit = 20) {
+  return prepare('getRaceHistory', `
+    SELECT r.*,
+      (SELECT COUNT(*) FROM race_entries WHERE race_id = r.id) as player_count
+    FROM races r
+    WHERE r.status = 'finished'
+    ORDER BY r.finished_at DESC
+    LIMIT ?
+  `).all(limit);
+}
+
+// ── Race Entries ─────────────────────────────────────────────────────
+
+export function joinRace(raceId, playerId) {
+  const stmt = prepare('joinRace', `
+    INSERT OR IGNORE INTO race_entries (race_id, player_id) VALUES (?, ?)
+  `);
+  stmt.run(raceId, playerId);
+  return getRaceEntry(raceId, playerId);
+}
+
+export function getRaceEntry(raceId, playerId) {
+  return prepare('getRaceEntry', `
+    SELECT re.*, p.display_name, p.vehicle_type, p.color_scheme
+    FROM race_entries re
+    JOIN players p ON p.id = re.player_id
+    WHERE re.race_id = ? AND re.player_id = ?
+  `).get(raceId, playerId);
+}
+
+export function getRaceEntries(raceId) {
+  return prepare('getRaceEntries', `
+    SELECT re.*, p.display_name, p.vehicle_type, p.color_scheme, p.toast_employee_guid
+    FROM race_entries re
+    JOIN players p ON p.id = re.player_id
+    WHERE re.race_id = ?
+    ORDER BY re.score DESC
+  `).all(raceId);
+}
+
+export function updateRaceEntry(raceId, playerId, updates) {
+  const { score, position, laps, powerUps, spinouts } = updates;
+  prepare('updateEntry', `
+    UPDATE race_entries
+    SET score = ?, position = ?, laps = ?, power_ups = ?, spinouts = ?
+    WHERE race_id = ? AND player_id = ?
+  `).run(score, position, laps, powerUps, spinouts, raceId, playerId);
+}
+
+export function recalculatePositions(raceId) {
+  const entries = getRaceEntries(raceId);
+  const updatePos = prepare('updatePos', `
+    UPDATE race_entries SET position = ? WHERE race_id = ? AND player_id = ?
+  `);
+  entries.forEach((entry, idx) => {
+    updatePos.run(idx + 1, raceId, entry.player_id);
+  });
+  return getRaceEntries(raceId);
+}
+
+// ── Orders ───────────────────────────────────────────────────────────
+
+export function insertOrder(order) {
+  const stmt = prepare('insertOrder', `
+    INSERT OR IGNORE INTO orders
+      (toast_order_guid, toast_employee_guid, player_id, race_id, check_total, item_count, items_json, has_dessert, has_void, has_comp, revenue_center)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  return stmt.run(
+    order.toastOrderGuid,
+    order.toastEmployeeGuid,
+    order.playerId,
+    order.raceId,
+    order.checkTotal,
+    order.itemCount,
+    JSON.stringify(order.items || []),
+    order.hasDessert ? 1 : 0,
+    order.hasVoid ? 1 : 0,
+    order.hasComp ? 1 : 0,
+    order.revenueCenter
+  );
+}
+
+// ── Trash Talk ───────────────────────────────────────────────────────
+
+export function insertTrashTalk({ fromPlayerId, toPlayerId, message, raceId }) {
+  prepare('insertTrash', `
+    INSERT INTO trash_talk (from_player_id, to_player_id, message, race_id)
+    VALUES (?, ?, ?, ?)
+  `).run(fromPlayerId, toPlayerId, message, raceId);
+}
+
+export function getRecentTrashTalk(raceId, limit = 20) {
+  return prepare('recentTrash', `
+    SELECT tt.*,
+      pf.display_name as from_name,
+      pt.display_name as to_name
+    FROM trash_talk tt
+    JOIN players pf ON pf.id = tt.from_player_id
+    LEFT JOIN players pt ON pt.id = tt.to_player_id
+    WHERE tt.race_id = ?
+    ORDER BY tt.sent_at DESC
+    LIMIT ?
+  `).all(raceId, limit);
+}
+
+// ── Race Results ─────────────────────────────────────────────────────
+
+export function getRaceResults(raceId) {
+  return prepare('getRaceResults', `
+    SELECT rr.*, p.display_name, p.vehicle_type, p.color_scheme
+    FROM race_results rr
+    JOIN players p ON p.id = rr.player_id
+    WHERE rr.race_id = ?
+    ORDER BY rr.final_position
+  `).all(raceId);
+}
+
+export function getDb() {
+  return db;
+}

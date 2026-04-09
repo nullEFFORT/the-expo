@@ -1,0 +1,30 @@
+services:
+  shake-n-bake:
+    build: .
+    container_name: shake-n-bake
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      - PORT=3005
+      - NODE_ENV=production
+      - TOAST_RESTAURANT_GUID=d71a5a30-bec9-4152-ace3-394cbb79a227
+    volumes:
+      - /mnt/user/appdata/home_chad/secrets:/secrets:ro
+      - /mnt/user/appdata/shake-n-bake/data:/app/data
+    networks:
+      - proxynet
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+networks:
+  proxynet:
+    external: true
