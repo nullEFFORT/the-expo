@@ -58,6 +58,9 @@ export const api = {
   }),
   getRedemptions: (playerId) => request(`/coins/redemptions/${playerId}`),
 
+  // Boss Raid
+  getBossRaidState: () => request('/boss-raid/state'),
+
   // Test webhook
   testWebhook: (data) => request('/webhook/test', { method: 'POST', body: JSON.stringify(data) }),
 };

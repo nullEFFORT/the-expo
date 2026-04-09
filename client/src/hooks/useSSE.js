@@ -52,6 +52,38 @@ export default function useSSE(clientType, playerId, handlers) {
       handlersRef.current.onVoteUpdate?.(JSON.parse(e.data));
     });
 
+    es.addEventListener('boss_raid_state', (e) => {
+      handlersRef.current.onBossRaidState?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_narration', (e) => {
+      handlersRef.current.onBossRaidNarration?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_hero_update', (e) => {
+      handlersRef.current.onBossRaidHeroUpdate?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_damage', (e) => {
+      handlersRef.current.onBossRaidDamage?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_encounter', (e) => {
+      handlersRef.current.onBossRaidEncounter?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_area_change', (e) => {
+      handlersRef.current.onBossRaidAreaChange?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_victory', (e) => {
+      handlersRef.current.onBossRaidVictory?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('boss_raid_defeat', (e) => {
+      handlersRef.current.onBossRaidDefeat?.(JSON.parse(e.data));
+    });
+
     es.onerror = () => {
       es.close();
       // Reconnect after 3 seconds

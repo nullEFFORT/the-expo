@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import usePlayer from '../hooks/usePlayer.jsx';
 import Dashboard from './Dashboard.jsx';
 import TrashTalk from './TrashTalk.jsx';
 import CoinShop from './CoinShop.jsx';
 import AuthGate from './AuthGate.jsx';
 import GameVoting from './GameVoting.jsx';
-import { useEffect, useState as useReactState } from 'react';
+import BossRaidHUD from './BossRaidHUD.jsx';
 import { api } from '../utils/api.js';
 
 function RaceOrLobbyView({ onTrashTalkTab }) {
-  const [hasActiveRace, setHasActiveRace] = useReactState(null);
+  const [hasActiveRace, setHasActiveRace] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -37,6 +37,21 @@ export default function MobileApp() {
   const { player, isLoggedIn } = usePlayer();
   const [tab, setTab] = useState('race');
   const [showTrashTalk, setShowTrashTalk] = useState(false);
+  const [bossRaidActive, setBossRaidActive] = useState(false);
+
+  // Poll for active Boss Raid
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let mounted = true;
+    const check = () => {
+      api.getBossRaidState()
+        .then(data => { if (mounted) setBossRaidActive(!!data?.active); })
+        .catch(() => {});
+    };
+    check();
+    const t = setInterval(check, 8000);
+    return () => { mounted = false; clearInterval(t); };
+  }, [isLoggedIn]);
 
   if (showTrashTalk && player) {
     return <TrashTalk onBack={() => setShowTrashTalk(false)} />;
@@ -45,6 +60,56 @@ export default function MobileApp() {
   // Not logged in → show login/create flow (lobby entry point)
   if (!isLoggedIn) {
     return <AuthGate />;
+  }
+
+  // Boss Raid active and player logged in → full-screen HUD (shop still accessible via overlay)
+  if (bossRaidActive && player) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
+        {/* Slim header */}
+        <div style={{
+          background: '#0d0d1a',
+          borderBottom: '2px solid #7c4dff',
+          padding: '8px 16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexShrink: 0,
+        }}>
+          <div className="pixel-text" style={{ color: '#7c4dff', fontSize: '14px', letterSpacing: 2 }}>
+            THE EXPO
+          </div>
+          <div style={{ color: '#888', fontSize: '11px', fontFamily: '"Courier New", monospace', letterSpacing: 2 }}>
+            BOSS RAID
+          </div>
+        </div>
+        {tab === 'shop' ? (
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <div style={{ padding: '8px 12px', background: '#0d0d1a', borderBottom: '1px solid #222' }}>
+              <button
+                onClick={() => setTab('raid')}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid #333',
+                  color: '#7c4dff',
+                  padding: '4px 12px',
+                  cursor: 'pointer',
+                  fontFamily: '"Courier New", monospace',
+                  fontSize: 11,
+                }}
+              >
+                ← BACK TO RAID
+              </button>
+            </div>
+            <CoinShop />
+          </div>
+        ) : (
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <BossRaidHUD onOpenShop={() => setTab('shop')} />
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (

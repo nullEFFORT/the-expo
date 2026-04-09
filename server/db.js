@@ -145,6 +145,67 @@ export function initDb() {
     CREATE INDEX IF NOT EXISTS idx_race_entries_race ON race_entries(race_id);
     CREATE INDEX IF NOT EXISTS idx_trash_talk_race ON trash_talk(race_id);
     CREATE INDEX IF NOT EXISTS idx_coin_tx_player ON coin_transactions(player_id);
+
+    -- ── Boss Raid ────────────────────────────────────────────────────────
+    CREATE TABLE IF NOT EXISTS boss_raid_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      quest_id TEXT NOT NULL,
+      started_at TEXT DEFAULT (datetime('now')),
+      ended_at TEXT,
+      outcome TEXT,
+      final_area TEXT,
+      total_damage REAL DEFAULT 0,
+      total_sales REAL DEFAULT 0,
+      config TEXT DEFAULT '{}'
+    );
+
+    CREATE TABLE IF NOT EXISTS boss_raid_heroes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES boss_raid_runs(id),
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      class TEXT NOT NULL,
+      current_hp INTEGER NOT NULL DEFAULT 100,
+      max_hp INTEGER NOT NULL DEFAULT 100,
+      damage_dealt REAL DEFAULT 0,
+      heals_dealt REAL DEFAULT 0,
+      downs INTEGER DEFAULT 0,
+      mvp_stat TEXT,
+      UNIQUE(run_id, player_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS boss_raid_encounters (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES boss_raid_runs(id),
+      mob_type TEXT NOT NULL,
+      area TEXT,
+      started_at TEXT DEFAULT (datetime('now')),
+      defeated_at TEXT,
+      mob_max_hp INTEGER,
+      damage_taken INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS expected_pace (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      day_of_week INTEGER NOT NULL,
+      hour INTEGER NOT NULL,
+      expected_dollars REAL NOT NULL,
+      sample_count INTEGER DEFAULT 0,
+      updated_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(day_of_week, hour)
+    );
+
+    CREATE TABLE IF NOT EXISTS boss_raid_narration_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES boss_raid_runs(id),
+      timestamp TEXT DEFAULT (datetime('now')),
+      event_type TEXT,
+      message TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_boss_run_started ON boss_raid_runs(started_at);
+    CREATE INDEX IF NOT EXISTS idx_boss_heroes_run ON boss_raid_heroes(run_id);
+    CREATE INDEX IF NOT EXISTS idx_boss_encounters_run ON boss_raid_encounters(run_id);
+    CREATE INDEX IF NOT EXISTS idx_expected_pace_dow_hour ON expected_pace(day_of_week, hour);
   `);
 
   // Migrations for existing DBs — safe to re-run (errors = column already exists)

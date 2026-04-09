@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { processOrder } from '../game-engine.js';
+import { processOrder as bossRaidProcessOrder, isActive as bossRaidIsActive } from '../games/boss-raid/engine.js';
 import config from '../config.js';
 import logger from '../logger.js';
 
@@ -24,6 +25,11 @@ router.post('/webhook/orders', (req, res) => {
     if (!parsed) {
       logger.warn('Webhook: could not parse order');
       return res.status(400).json({ error: 'Invalid order data' });
+    }
+
+    // Route to Boss Raid engine when active; also process Shake N Bake in parallel
+    if (bossRaidIsActive()) {
+      bossRaidProcessOrder(parsed);
     }
 
     const result = processOrder(parsed);

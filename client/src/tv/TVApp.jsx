@@ -4,10 +4,12 @@ import { api } from '../utils/api.js';
 import SplitScreenGame from '../games/shake-n-bake/SplitScreenGame.jsx';
 import AnnouncerBar from '../games/shake-n-bake/AnnouncerBar.jsx';
 import TVLobby from './TVLobby.jsx';
+import BossRaidTV from './BossRaidTV.jsx';
 
 const WINNER_DISPLAY_TIME = 15000;
 
 export default function TVApp() {
+  const [bossRaidActive, setBossRaidActive] = useState(false);
   const [race, setRace] = useState(null);
   const [entries, setEntries] = useState([]);
   const [lapThreshold, setLapThreshold] = useState(200);
@@ -17,6 +19,13 @@ export default function TVApp() {
   const [qrData, setQrData] = useState(null);
   const [winnerScreen, setWinnerScreen] = useState(null);
   const pollRef = useRef(null);
+
+  // Check if Boss Raid is active on mount and after state changes
+  const checkBossRaid = useCallback(() => {
+    api.getBossRaidState?.().then(data => {
+      setBossRaidActive(!!(data && data.active));
+    }).catch(() => setBossRaidActive(false));
+  }, []);
 
   const loadRace = useCallback(() => {
     api.getCurrentRace().then(data => {
@@ -29,10 +38,11 @@ export default function TVApp() {
   }, []);
 
   useEffect(() => {
+    checkBossRaid();
     loadRace();
     pollRef.current = setInterval(loadRace, 10000);
     return () => clearInterval(pollRef.current);
-  }, [loadRace]);
+  }, [loadRace, checkBossRaid]);
 
   useEffect(() => {
     if (!race) return;
@@ -88,10 +98,28 @@ export default function TVApp() {
     loadRace();
   }, [loadRace]);
 
+  const onBossRaidState = useCallback((data) => {
+    setBossRaidActive(!!(data && data.active));
+  }, []);
+
+  const onBossRaidVictory = useCallback(() => {
+    // Keep Boss Raid visible through end cinematic
+  }, []);
+
+  const onBossRaidDefeat = useCallback(() => {
+    // Keep Boss Raid visible through end cinematic
+  }, []);
+
   useSSE('tv', null, {
     onRaceUpdate, onPowerUp, onSpinout, onAnnouncer,
     onTrashTalk, onRaceStarted, onRaceFinished, onPlayerJoined,
+    onBossRaidState, onBossRaidVictory, onBossRaidDefeat,
   });
+
+  // ── Boss Raid ─────────────────────────────────────────────────────
+  if (bossRaidActive) {
+    return <BossRaidTV />;
+  }
 
   // ── Winner Screen ─────────────────────────────────────────────────
   if (winnerScreen) {
