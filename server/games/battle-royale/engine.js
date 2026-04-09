@@ -357,8 +357,8 @@ export function processOrder(orderData) {
     hpChanges.push({ delta: HEAL.firstBlood, reason: 'First blood!' });
   }
 
-  // Big check ($100+)
-  if (checkTotal >= 10000) {
+  // Big check ($100+) — Toast returns dollar amounts
+  if (checkTotal >= 100) {
     fighter.bigChecks++;
     applyHpChange(fighter, HEAL.bigCheck, 'Big ticket!');
     hpChanges.push({ delta: HEAL.bigCheck, reason: 'Big ticket!' });
@@ -446,6 +446,14 @@ export function getRunState() {
     ),
     eliminationOrder: currentRun.eliminationOrder,
   };
+}
+
+export function triggerPaceCheck() {
+  if (!currentRun) return { error: 'No active run' };
+  runPaceCheck();
+  // Reset the next scheduled pace check
+  currentRun.nextPaceCheckAt = Date.now() + PACE_CHECK_INTERVAL_MS;
+  return { ok: true };
 }
 
 export function getRunHistory(limit = 20) {
