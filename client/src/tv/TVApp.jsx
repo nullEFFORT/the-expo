@@ -6,11 +6,13 @@ import AnnouncerBar from '../games/shake-n-bake/AnnouncerBar.jsx';
 import TVLobby from './TVLobby.jsx';
 import BossRaidTV from './BossRaidTV.jsx';
 import BossRaidErrorBoundary from './BossRaidErrorBoundary.jsx';
+import BattleRoyaleTV from './BattleRoyaleTV.jsx';
 
 const WINNER_DISPLAY_TIME = 15000;
 
 export default function TVApp() {
   const [bossRaidActive, setBossRaidActive] = useState(false);
+  const [battleRoyaleActive, setBattleRoyaleActive] = useState(false);
   const [race, setRace] = useState(null);
   const [entries, setEntries] = useState([]);
   const [lapThreshold, setLapThreshold] = useState(200);
@@ -21,11 +23,16 @@ export default function TVApp() {
   const [winnerScreen, setWinnerScreen] = useState(null);
   const pollRef = useRef(null);
 
-  // Check if Boss Raid is active on mount and after state changes
+  // Check if Boss Raid or Battle Royale is active on mount
   const checkBossRaid = useCallback(() => {
     api.getBossRaidState?.().then(data => {
       setBossRaidActive(!!(data && data.active));
     }).catch(() => setBossRaidActive(false));
+
+    fetch('/api/battle-royale/state')
+      .then(r => r.json())
+      .then(data => setBattleRoyaleActive(!!(data && data.active)))
+      .catch(() => setBattleRoyaleActive(false));
   }, []);
 
   const loadRace = useCallback(() => {
@@ -103,6 +110,10 @@ export default function TVApp() {
     setBossRaidActive(!!(data && data.active));
   }, []);
 
+  const onBattleRoyaleState = useCallback((data) => {
+    setBattleRoyaleActive(!!(data && data.active));
+  }, []);
+
   const onBossRaidVictory = useCallback(() => {
     // Keep Boss Raid visible through end cinematic
   }, []);
@@ -115,7 +126,13 @@ export default function TVApp() {
     onRaceUpdate, onPowerUp, onSpinout, onAnnouncer,
     onTrashTalk, onRaceStarted, onRaceFinished, onPlayerJoined,
     onBossRaidState, onBossRaidVictory, onBossRaidDefeat,
+    onBattleRoyaleState,
   });
+
+  // ── Battle Royale ─────────────────────────────────────────────────
+  if (battleRoyaleActive) {
+    return <BattleRoyaleTV />;
+  }
 
   // ── Boss Raid ─────────────────────────────────────────────────────
   if (bossRaidActive) {

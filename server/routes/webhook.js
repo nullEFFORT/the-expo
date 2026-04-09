@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { processOrder } from '../game-engine.js';
 import { processOrder as bossRaidProcessOrder, isActive as bossRaidIsActive } from '../games/boss-raid/engine.js';
+import { processOrder as brProcessOrder, isActive as brIsActive } from '../games/battle-royale/engine.js';
 import config from '../config.js';
 import logger from '../logger.js';
 
@@ -27,9 +28,12 @@ router.post('/webhook/orders', (req, res) => {
       return res.status(400).json({ error: 'Invalid order data' });
     }
 
-    // Route to Boss Raid engine when active; also process Shake N Bake in parallel
+    // Route to active game engines
     if (bossRaidIsActive()) {
       bossRaidProcessOrder(parsed);
+    }
+    if (brIsActive()) {
+      brProcessOrder(parsed);
     }
 
     const result = processOrder(parsed);
@@ -58,9 +62,12 @@ router.post('/webhook/test', (req, res) => {
       revenueCenter: 'Test',
     };
 
-    // Route to Boss Raid if active (same as real webhook)
+    // Route to active game engines
     if (bossRaidIsActive()) {
       bossRaidProcessOrder(orderData);
+    }
+    if (brIsActive()) {
+      brProcessOrder(orderData);
     }
 
     const result = processOrder(orderData);
@@ -84,6 +91,7 @@ function parseToastOrder(order) {
   // Aggregate across all checks in this order
   let checkTotal = 0;
   let itemCount = 0;
+  let tipTotal = 0;
   const items = [];
   let hasVoid = false;
   let hasComp = false;
@@ -93,6 +101,11 @@ function parseToastOrder(order) {
 
   for (const check of (order.checks || [])) {
     checkTotal += check.totalAmount || 0;
+
+    // Sum tip amounts from payments
+    for (const payment of (check.payments || [])) {
+      tipTotal += payment.tipAmount || 0;
+    }
 
     // Check for applied discounts (comps)
     if (check.appliedDiscounts && check.appliedDiscounts.length > 0) {
@@ -131,6 +144,9 @@ function parseToastOrder(order) {
     hasVoid,
     hasComp,
     revenueCenter,
+    tipAmount: tipTotal,
+    tipPct: checkTotal > 0 ? tipTotal / checkTotal : 0,
+    numberOfGuests: order.numberOfGuests || 1,
   };
 }
 

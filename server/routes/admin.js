@@ -20,6 +20,12 @@ import {
   getRunState,
   getRunHistory,
 } from '../games/boss-raid/engine.js';
+import {
+  startRun as brStart,
+  isActive as brIsActive,
+  getRunState as brGetRunState,
+  getRunHistory as brGetRunHistory,
+} from '../games/battle-royale/engine.js';
 
 const router = Router();
 
@@ -63,6 +69,8 @@ router.get('/admin/status', (req, res) => {
   const entries = race ? getRaceEntries(race.id) : [];
   const bossRaidActive = bossRaidIsActive();
   const bossRaidState = bossRaidActive ? getRunState() : null;
+  const battleRoyaleActive = brIsActive();
+  const battleRoyaleState = battleRoyaleActive ? brGetRunState() : null;
   const votes = getVoteCounts();
 
   res.json({
@@ -82,6 +90,12 @@ router.get('/admin/status', (req, res) => {
       progressPercent: bossRaidState.progressPercent,
       heroCount: Object.keys(bossRaidState.heroes || {}).length,
       outcome: bossRaidState.outcome || null,
+    } : null,
+    battleRoyaleActive,
+    battleRoyale: battleRoyaleState ? {
+      fightersRemaining: battleRoyaleState.fightersRemaining,
+      totalFighters: battleRoyaleState.totalFighters,
+      startedAt: battleRoyaleState.startedAt,
     } : null,
     clients,
     playerCount: getAllPlayers().length,
@@ -369,7 +383,21 @@ router.get('/admin/history', requirePin, (req, res) => {
       : null,
   }));
 
-  const merged = [...races, ...raids].sort(
+  const battleRoyales = brGetRunHistory(50).map(r => ({
+    type: 'battle_royale',
+    id: r.id,
+    name: r.winner_name ? `Winner: ${r.winner_alias || r.winner_name}` : 'Battle Royale',
+    subtype: 'battle_royale',
+    outcome: r.outcome,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    playerCount: r.player_count,
+    durationMin: r.ended_at && r.started_at
+      ? Math.round((new Date(r.ended_at) - new Date(r.started_at)) / 60000)
+      : null,
+  }));
+
+  const merged = [...races, ...raids, ...battleRoyales].sort(
     (a, b) => new Date(b.startedAt) - new Date(a.startedAt)
   ).slice(0, 50);
 
@@ -403,6 +431,21 @@ router.post('/admin/launch-winner', requirePin, (req, res) => {
       clearAllVotes();
       logger.info(`[Admin] Boss Raid launched via launch-winner (quest: ${questId || 'random'})`);
       res.json({ ok: true, gameType: 'boss_raid', runId: run?.id });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  } else if (gameType === 'battle_royale') {
+    if (brIsActive()) {
+      return res.status(409).json({ error: 'Battle Royale already active' });
+    }
+    if (getActiveRace()) {
+      return res.status(409).json({ error: 'A race is already active' });
+    }
+    try {
+      const run = brStart({});
+      clearAllVotes();
+      logger.info('[Admin] Battle Royale launched via launch-winner');
+      res.json({ ok: true, gameType: 'battle_royale', runId: run?.id });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

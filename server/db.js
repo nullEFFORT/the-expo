@@ -206,6 +206,46 @@ export function initDb() {
     CREATE INDEX IF NOT EXISTS idx_boss_heroes_run ON boss_raid_heroes(run_id);
     CREATE INDEX IF NOT EXISTS idx_boss_encounters_run ON boss_raid_encounters(run_id);
     CREATE INDEX IF NOT EXISTS idx_expected_pace_dow_hour ON expected_pace(day_of_week, hour);
+
+    -- ── Battle Royale ────────────────────────────────────────────────────
+    CREATE TABLE IF NOT EXISTS battle_royale_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at TEXT DEFAULT (datetime('now')),
+      ended_at TEXT,
+      outcome TEXT,
+      winner_id INTEGER REFERENCES players(id),
+      player_count INTEGER DEFAULT 0,
+      config TEXT DEFAULT '{}'
+    );
+
+    CREATE TABLE IF NOT EXISTS battle_royale_fighters (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES battle_royale_runs(id),
+      player_id INTEGER NOT NULL REFERENCES players(id),
+      final_hp INTEGER NOT NULL DEFAULT 0,
+      max_hp INTEGER NOT NULL DEFAULT 100,
+      total_revenue REAL DEFAULT 0,
+      voids INTEGER DEFAULT 0,
+      comps INTEGER DEFAULT 0,
+      big_checks INTEGER DEFAULT 0,
+      desserts INTEGER DEFAULT 0,
+      eliminated_at TEXT,
+      final_position INTEGER,
+      UNIQUE(run_id, player_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS battle_royale_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER NOT NULL REFERENCES battle_royale_runs(id),
+      player_id INTEGER REFERENCES players(id),
+      event_type TEXT NOT NULL,
+      hp_change INTEGER DEFAULT 0,
+      reason TEXT,
+      timestamp TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_br_run_started ON battle_royale_runs(started_at);
+    CREATE INDEX IF NOT EXISTS idx_br_fighters_run ON battle_royale_fighters(run_id);
   `);
 
   // Migrations for existing DBs — safe to re-run (errors = column already exists)
@@ -748,6 +788,59 @@ export function getLobbyPlayers() {
     JOIN players p ON p.id = gv.player_id
     ORDER BY gv.voted_at DESC
   `).all();
+}
+
+// ── Battle Royale ────────────────────────────────────────────────────────────
+
+export function createBattleRoyaleRun({ config = {} } = {}) {
+  const result = prepare('createBRRun', `
+    INSERT INTO battle_royale_runs (config) VALUES (?)
+  `).run(JSON.stringify(config));
+  return result.lastInsertRowid;
+}
+
+export function finalizeBattleRoyaleRun(runId, { outcome, winnerId, playerCount }) {
+  prepare('finalizeBRRun', `
+    UPDATE battle_royale_runs
+    SET ended_at = datetime('now'), outcome = ?, winner_id = ?, player_count = ?
+    WHERE id = ?
+  `).run(outcome, winnerId || null, playerCount, runId);
+}
+
+export function saveFighterResult(runId, fighter, position) {
+  prepare('saveFighter', `
+    INSERT OR REPLACE INTO battle_royale_fighters
+      (run_id, player_id, final_hp, max_hp, total_revenue, voids, comps, big_checks, desserts, eliminated_at, final_position)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    runId, fighter.playerId, fighter.hp, fighter.maxHp,
+    fighter.totalRevenue, fighter.voids, fighter.comps,
+    fighter.bigChecks, fighter.desserts,
+    fighter.eliminatedAt || null, position,
+  );
+}
+
+export function getBattleRoyaleHistory(limit = 20) {
+  return prepare('getBRHistory', `
+    SELECT r.*,
+      p.display_name as winner_name,
+      p.alias as winner_alias
+    FROM battle_royale_runs r
+    LEFT JOIN players p ON p.id = r.winner_id
+    WHERE r.ended_at IS NOT NULL
+    ORDER BY r.started_at DESC
+    LIMIT ?
+  `).all(limit);
+}
+
+export function getBattleRoyaleFighters(runId) {
+  return prepare('getBRFighters', `
+    SELECT f.*, p.display_name, p.alias, p.character_config
+    FROM battle_royale_fighters f
+    JOIN players p ON p.id = f.player_id
+    WHERE f.run_id = ?
+    ORDER BY f.final_position ASC
+  `).all(runId);
 }
 
 export function getDb() {

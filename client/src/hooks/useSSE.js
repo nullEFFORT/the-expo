@@ -84,6 +84,26 @@ export default function useSSE(clientType, playerId, handlers) {
       handlersRef.current.onBossRaidDefeat?.(JSON.parse(e.data));
     });
 
+    es.addEventListener('battle_royale_state', (e) => {
+      handlersRef.current.onBattleRoyaleState?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('battle_royale_hp_change', (e) => {
+      handlersRef.current.onBattleRoyaleHpChange?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('battle_royale_elimination', (e) => {
+      handlersRef.current.onBattleRoyaleElimination?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('battle_royale_damage_tick', (e) => {
+      handlersRef.current.onBattleRoyaleDamageTick?.(JSON.parse(e.data));
+    });
+
+    es.addEventListener('battle_royale_winner', (e) => {
+      handlersRef.current.onBattleRoyaleWinner?.(JSON.parse(e.data));
+    });
+
     es.onerror = () => {
       es.close();
       // Reconnect after 3 seconds

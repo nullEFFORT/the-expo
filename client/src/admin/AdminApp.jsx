@@ -15,7 +15,7 @@ const TABS = ['SHIFT', 'HISTORY', 'PLAYERS', 'PRIZES', 'CONFIG', 'DEBUG'];
 const GAME_LABELS = {
   shake_n_bake: '🏎 Shake N Bake',
   boss_raid: '🐲 Boss Raid',
-  fighter: '🥊 Fighter',
+  battle_royale: '⚔ Battle Royale',
 };
 
 export default function AdminApp() {
@@ -249,6 +249,8 @@ export default function AdminApp() {
       'boss_raid_state', 'boss_raid_encounter', 'boss_raid_damage',
       'boss_raid_area_change', 'boss_raid_narration', 'boss_raid_hero_update',
       'boss_raid_victory', 'boss_raid_defeat',
+      'battle_royale_state', 'battle_royale_hp_change', 'battle_royale_elimination',
+      'battle_royale_damage_tick', 'battle_royale_winner',
     ];
     events.forEach(evt => es.addEventListener(evt, handler));
 
@@ -484,7 +486,7 @@ export default function AdminApp() {
     return votes.sort((a, b) => b.count - a.count)[0].gameId;
   };
 
-  const hasActiveGame = status?.hasActiveRace || status?.bossRaidActive;
+  const hasActiveGame = status?.hasActiveRace || status?.bossRaidActive || status?.battleRoyaleActive;
 
   // ── Login screen ──────────────────────────────────────────────────────────
 
@@ -498,6 +500,7 @@ export default function AdminApp() {
             <div style={s.statusPill}>
               {status.hasActiveRace ? `🏎 Race: ${status.race.name}` :
                status.bossRaidActive ? `🐲 Boss Raid: ${status.bossRaid?.questName}` :
+               status.battleRoyaleActive ? `⚔ Battle Royale: ${status.battleRoyale?.fightersRemaining} fighters` :
                '⏸ No active game'}
               <span style={{ marginLeft: 12, color: '#555' }}>
                 TV:{status.clients?.tv || 0} · 📱{status.clients?.mobile || 0}
@@ -529,8 +532,8 @@ export default function AdminApp() {
         <span style={s.headerTitle}>🏁 THE EXPO · ADMIN</span>
         <span style={s.headerMeta}>
           {status ? <>
-            <Pill color={status.hasActiveRace ? '#2a6' : status.bossRaidActive ? '#a62' : '#444'}>
-              {status.hasActiveRace ? '🏎 RACE' : status.bossRaidActive ? '🐲 RAID' : '⏸ IDLE'}
+            <Pill color={status.hasActiveRace ? '#2a6' : status.bossRaidActive ? '#a62' : status.battleRoyaleActive ? '#b45' : '#444'}>
+              {status.hasActiveRace ? '🏎 RACE' : status.bossRaidActive ? '🐲 RAID' : status.battleRoyaleActive ? '⚔ BATTLE' : '⏸ IDLE'}
             </Pill>
             {' '}
             <Pill color="#333">📺 {status.clients?.tv || 0}</Pill>
@@ -584,6 +587,25 @@ export default function AdminApp() {
               </Card>
             )}
 
+            {/* Active Battle Royale */}
+            {status?.battleRoyaleActive && (
+              <Card title="⚔ BATTLE ROYALE — ACTIVE">
+                <Row label="Fighters remaining" value={status.battleRoyale?.fightersRemaining || 0} />
+                <Row label="Total fighters" value={status.battleRoyale?.totalFighters || 0} />
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button
+                    onClick={async () => {
+                      await fetch(`${API}/admin/battle-royale/end`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome: 'ended' }) });
+                      loadStatus();
+                    }}
+                    style={{ ...s.btnDanger, flex: 1, fontSize: 12 }}
+                  >
+                    ✕ END BATTLE ROYALE
+                  </button>
+                </div>
+              </Card>
+            )}
+
             {/* Lobby / launch */}
             {!hasActiveGame && (
               <Card title="LAUNCH GAME">
@@ -611,7 +633,7 @@ export default function AdminApp() {
                   <option value="">— choose a game —</option>
                   <option value="shake_n_bake">🏎 Shake N Bake (Racing)</option>
                   <option value="boss_raid">🐲 Boss Raid (D&D Dungeon)</option>
-                  <option value="fighter" disabled>🥊 Fighter (Coming Soon)</option>
+                  <option value="battle_royale">⚔ Battle Royale (All vs All)</option>
                 </select>
 
                 {/* Shake N Bake options */}
