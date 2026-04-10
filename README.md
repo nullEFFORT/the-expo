@@ -249,34 +249,71 @@ the-expo/
 │   │       ├── soldier/                   # Hero sprites (idle/walk/attack×3/hurt/death)
 │   │       └── orc/                       # Enemy sprites
 │   └── tilesets/infernus/                 # 639 hellscape tiles for Boss Raid
+├── scripts/
+│   ├── fetch-assets.sh                    # Download heavy assets from GH releases
+│   └── simulate.js                        # Fire fake webhooks for local testing
+├── docs/
+│   └── toast-api.md                       # Toast API integration notes
+├── .env.example                           # Env var template (copy to .env)
 ├── Dockerfile                             # Multi-stage (alpine build + slim runtime)
-├── docker-compose.yml                     # br0 macvlan deployment
+├── docker-compose.yml                     # Portable base compose (localhost)
 └── CLAUDE.md                              # Dev reference
 ```
 
 ## Quick Start
 
-### Development
+### 1. Clone + fetch assets
 ```bash
-cd server && npm install && npm run dev
-cd client && npm install && npm run dev
+git clone https://github.com/nullEFFORT/the-expo.git
+cd the-expo
+./scripts/fetch-assets.sh
 ```
-Server: `http://localhost:3005` — Client: `http://localhost:5173`
 
-### Docker
+**Why a separate fetch step?** Heavy binary assets (3D car models, sprite
+sheets, tile packs — ~87 MB) are published as a GitHub Release artifact
+instead of being committed to git. The fetch script downloads the bundle
+for the pinned version (`ASSETS_VERSION` in the script) and extracts it
+into `client/public/models/`.
+
+The script will try `GITHUB_TOKEN`, then the `gh` CLI, then the token
+embedded in the `origin` remote URL (works for HTTPS clones with credential
+helpers). If you bump the asset bundle later, edit `ASSETS_VERSION` in the
+script and re-run it.
+
+### 2. Configure environment
+```bash
+cp .env.example .env
+# Fill in TOAST_RESTAURANT_GUID, TOAST_CLIENT_ID, TOAST_CLIENT_SECRET, DOMAIN
+```
+
+### 3a. Development
+```bash
+cd server && npm install && npm run dev    # http://localhost:3005
+cd client && npm install && npm run dev    # http://localhost:5173
+```
+
+### 3b. Docker
 ```bash
 docker compose up -d --build
 ```
-Deploys to `192.168.1.40:3005` on the br0 macvlan network.
+Default deployment binds to `localhost:${PORT}`. For Unraid/macvlan setups,
+create a `docker-compose.override.yml` with your `br0` network + persistent
+data volume (see the example pattern in this repo's `CLAUDE.md`).
 
-### Character Assets
-- **Player avatars**: `client/public/models/characters/char_free/global.png` (12-layer anatomy, 8 walk frames)
-- **Boss Raid heroes**: `client/public/models/characters/tiny_rpg_clean/soldier/` (100×100 frames in horizontal strips)
-- **Boss Raid enemies**: `client/public/models/characters/tiny_rpg_clean/orc/`
-- **Boss Raid tilesets**: `client/public/models/tilesets/infernus/Infernus_Tiles/`
+### Asset bundle contents
 
-### Racing 3D Models
-Drop `.fbx` or `.glb` files into `client/public/models/`. The renderer loads them automatically and assigns different models to each player.
+What `scripts/fetch-assets.sh` puts into `client/public/models/`:
+
+| Path | Source pack | Used by |
+|------|-------------|---------|
+| `MovieCarsSet/` | MovieCarsSet FBX | Shake N Bake 3D cars |
+| `characters/char_free/` | Char Free (itch.io) | Player avatars (12-layer sprite) |
+| `characters/tiny_rpg_clean/soldier/` | Tiny RPG Character Asset Pack v1.03b (free tier) | Boss Raid heroes |
+| `characters/tiny_rpg_clean/orc/` | Tiny RPG Character Asset Pack v1.03b (free tier) | Boss Raid enemies |
+| `tilesets/infernus/` | PVGames Infernus (free tier) | Boss Raid hellscape backgrounds |
+
+To swap in your own content: replace files at the paths above and rebuild —
+the client references them by absolute URL, no config changes needed.
 
 ## Toast POS Setup
 

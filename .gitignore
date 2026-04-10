@@ -1,6 +1,7 @@
 node_modules/
 .env
 !.env.example
+docker-compose.override.yml
 dist/
 .DS_Store
 *.db
